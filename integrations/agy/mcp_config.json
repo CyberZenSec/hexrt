@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "hex-sentinel": {
+      "command": "/opt/hexrt/.venv/bin/python3",
+      "args": [
+        "/opt/hexrt/src/sentinel/agent_guardrail.py",
+        "mcp"
+      ]
+    }
+  }
+}

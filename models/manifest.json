@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "root": "models",
+  "files": [
+    {
+      "path": "bitnet-b1.58-2B-4T.hllm",
+      "bytes": 859851776,
+      "sha256": "73f50e2dbf04f96545f748b5ef2010738505c11c3e9b1257924089a089776cd8"
+    },
+    {
+      "path": "bitnet-b1.58-2B-4T/config.json",
+      "bytes": 844,
+      "sha256": "2b43e80788972e6d53967b01ac3609d7df23cf0aabb0c866e51be694a59c1149"
+    },
+    {
+      "path": "bitnet-b1.58-2B-4T/model.safetensors",
+      "bytes": 1178623988,
+      "sha256": "8143ae115ed6babe5e5ada8fb8c5b769d8f417802b2db042ad98b4f7ed73975b"
+    },
+    {
+      "path": "bitnet-b1.58-2B-4T/tokenizer.json",
+      "bytes": 9085698,
+      "sha256": "e134af98b985517b4f068e3755ae90d4e9cd2d45d328325dc503f1c6b2d06cc7"
+    },
+    {
+      "path": "ggml-base.en.bin",
+      "bytes": 147964211,
+      "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+    },
+    {
+      "path": "ggml-large-v3-turbo-q5_0.bin",
+      "bytes": 574041195,
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+    },
+    {
+      "path": "ggml-large-v3-turbo-q8_0.bin",
+      "bytes": 874188075,
+      "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
+    },
+    {
+      "path": "ggml-large-v3-turbo.bin",
+      "bytes": 1624555275,
+      "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
+    },
+    {
+      "path": "ggml-medium.en.bin",
+      "bytes": 1533774781,
+      "sha256": "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356"
+    },
+    {
+      "path": "ggml-parakeet-tdt-0.6b-v3-f16.bin",
+      "bytes": 1255897319,
+      "sha256": "833bffc9513b2cae867ee9e51633cfd11e4d51aaa5597c8ac02159385a2b426f"
+    },
+    {
+      "path": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+      "bytes": 355615679,
+      "sha256": "aa7fe2f5fb47d863ca23e8b1d490632d63a2599f515268b6d6bd656158dad45e"
+    },
+    {
+      "path": "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+      "bytes": 668757119,
+      "sha256": "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e"
+    },
+    {
+      "path": "ggml-small.en.bin",
+      "bytes": 487614201,
+      "sha256": "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
+    },
+    {
+      "path": "ggml-tiny.en.bin",
+      "bytes": 77704715,
+      "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"
+    },
+    {
+      "path": "hex_cam_isp_720p_int8.onnx",
+      "bytes": 8359,
+      "sha256": "81ce6edda48cb43bb4b041b4e4f16a771c0219d8d90b072bf73150203656e041"
+    },
+    {
+      "path": "hex_embed_int8.onnx",
+      "bytes": 20102,
+      "sha256": "d3d70cf0ddacc766fcdf3d53303862aa7d15eaac9ed5c002a4191196427b9143"
+    },
+    {
+      "path": "hex_rife_lite_720p_int8.onnx",
+      "bytes": 22907,
+      "sha256": "753fa23a9759bc6a220dece141f32058905e707fe808ca1b0dda900b8e690a83"
+    },
+    {
+      "path": "hex_scene_embed_int8.onnx",
+      "bytes": 21982,
+      "sha256": "bf8830f5d15abe0d9825c568baa326c84b41758bda51e76cf26377a6a8fb6873"
+    },
+    {
+      "path": "hex_voice_iso_int8.onnx",
+      "bytes": 7467,
+      "sha256": "8d3da8d41775e9dfb94b2f6510a625a1a902b921b3fdea2991fa219c9e6ab447"
+    },
+    {
+      "path": "kokoro/kokoro_fe_pruned.onnx",
+      "bytes": 246580362,
+      "sha256": "3c6164c5032b919ad8abb932e3c32cc1f9c400ea34dd0e263daa5bd19bdfedc2"
+    },
+    {
+      "path": "kokoro/kokoro_gen_body_t128_fp32.onnx",
+      "bytes": 78935356,
+      "sha256": "8afff9194e62db7dfe63e27f69d1bb420d71a97799899f7902608c3e52acaac8"
+    },
+    {
+      "path": "kokoro/kokoro_gen_body_t128_w8a8_post16.onnx",
+      "bytes": 21250397,
+      "sha256": "716a9977d0eef7c0026b5a257b4d95ff2b3264ca6ab5a3ef9e1a3a8527fdc152"
+    },
+    {
+      "path": "kokoro/kokoro_istft_tail_t128.onnx",
+      "bytes": 6152,
+      "sha256": "3a490c38f90028c0c1f37b4787ca5443f35044de54fff6fd4d4e0a3b849565df"
+    },
+    {
+      "path": "kokoro/model.onnx",
+      "bytes": 325560556,
+      "sha256": "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+    },
+    {
+      "path": "kokoro/tokens.txt",
+      "bytes": 687,
+      "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
+    },
+    {
+      "path": "kokoro/voices.bin",
+      "bytes": 28200960,
+      "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+    },
+    {
+      "path": "quicksr_sharp_2x_540p_int8.onnx",
+      "bytes": 15449,
+      "sha256": "b6ca135f544f16a4253b67ec9c961daf0a80b9fee7ff8cf64f461f984f2ab172"
+    },
+    {
+      "path": "quicksr_sharp_2x_720p_int8.onnx",
+      "bytes": 15450,
+      "sha256": "3d8f06423b3fb0cf3cb9176dfb1923d042e9df7c4506b0851431bec48fcc181d"
+    },
+    {
+      "path": "sentinel/hex_ae_net_int8.onnx",
+      "bytes": 9756,
+      "sha256": "8c369ae0e5a06ac915403d8c0c6a0afa99e7a68604435aec490620fe149c58cd"
+    },
+    {
+      "path": "sentinel/hex_ae_net_meta.json",
+      "bytes": 244,
+      "sha256": "e860433be1105d2cce85a0fd33298b1e5ab242ab227638b3ce509e59c302537b"
+    },
+    {
+      "path": "sentinel/hex_ae_proc_int8.onnx",
+      "bytes": 9756,
+      "sha256": "a3ebe3e84bf3980ed40660b1d56fe331917ad9c134927c19d99e381036c0f904"
+    },
+    {
+      "path": "sentinel/hex_ae_proc_meta.json",
+      "bytes": 248,
+      "sha256": "028b3fdb40ab302c2c65f540be40b26f5ff36a791ac320030f7e5b8f0dc9eba0"
+    },
+    {
+      "path": "sentinel/hex_behavior_ae_int8.onnx",
+      "bytes": 9756,
+      "sha256": "e7101dfd26b1ade0fe29b1cecd08c099fb2f003e50b3afc036c11eb314e4b275"
+    },
+    {
+      "path": "sentinel/hex_behavior_ae_meta.json",
+      "bytes": 247,
+      "sha256": "890ef7831640412a988675c2baa4b75f5a8af3d6cbfe2231ad33eab936d60436"
+    },
+    {
+      "path": "sentinel/hex_bin_scan_int8.onnx",
+      "bytes": 14115,
+      "sha256": "14da50f7a81c1d512cd884bf03ddb81e664723b80f0160f61c8e6782e770309d"
+    },
+    {
+      "path": "sentinel/hex_clip_phish_int8.onnx",
+      "bytes": 14117,
+      "sha256": "7692f74830034349c7f6393029b4300b7d698ac26fb63ae8dcc3ec6ce6b1c13c"
+    },
+    {
+      "path": "sentinel/hex_net_beacon_int8.onnx",
+      "bytes": 14117,
+      "sha256": "c1feac305452b7c1f142e76817d7b86eb73d58243994210472e9caf2e04b0b57"
+    },
+    {
+      "path": "sentinel/hex_proc_guard_int8.onnx",
+      "bytes": 14117,
+      "sha256": "435fa29b9a6b6d47b9215f7bc06faacc5d2bcda75f408ed99dea560907b81617"
+    },
+    {
+      "path": "sentinel/hex_semantic_guard_int8.onnx",
+      "bytes": 45163,
+      "sha256": "87dd7cb4c7ec120b033972cf6734955769aae3fa248187600a12961a80c36c05"
+    },
+    {
+      "path": "sentinel/hex_semantic_guard_meta.json",
+      "bytes": 455,
+      "sha256": "9608a95ac94de7565d1b5f7692343cd0d5a6ce11ce71cfb901f55272c2cb8e33"
+    }
+  ],
+  "generated_at": "2026-12-12T20:17:22.942409+00:00"
+}

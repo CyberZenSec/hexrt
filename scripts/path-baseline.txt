@@ -1,0 +1,1 @@
+# path-baseline.txt — hardcoded /home/ counts (managed by scripts/check-paths.sh --update)

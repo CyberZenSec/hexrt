@@ -1,0 +1,15 @@
+# Reproducible x86_64 Qualcomm Hexagon SDK 6.7 Containerfile
+# Optional container for running Qualcomm's proprietary x86_64 HEXAGON_Tools (HMX intrinsics + qaic)
+# Note: HVX 128B + VTCM bare-metal v73 skels also build NATIVELY on ARM64 in <1s via skel/build_skel.sh!
+FROM --platform=linux/amd64 ubuntu:24.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl xz-utils make cmake ninja-build python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV HEXAGON_SDK_ROOT=/opt/hexagon-sdk/6.7.0.0
+ENV HEXAGON_TOOLS_ROOT=/opt/hexagon-sdk/6.7.0.0/tools/HEXAGON_Tools/21.0.04
+ENV PATH="${HEXAGON_TOOLS_ROOT}/Tools/bin:${HEXAGON_SDK_ROOT}/ipc/fastrpc/qaic/bin:${PATH}"
+
+WORKDIR /workspace
+CMD ["/bin/bash"]

@@ -1,0 +1,460 @@
+#define _GNU_SOURCE
+#include "hexrt/sysmon.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/* Minimal FastRPC definitions so cdsp_sysmon has zero hard compile/link deps */
+typedef uint64_t remote_handle64_t;
+typedef struct {
+    void  *pv;
+    size_t nLen;
+} remote_buf_t;
+
+typedef union {
+    remote_buf_t buf;
+    uint32_t     h;
+    uint64_t     h64;
+    struct {
+        int32_t  fd;
+        uint32_t offset;
+        uint32_t len;
+    } dma;
+} remote_arg_t;
+
+#define HEX_REMOTE_SCALARS_MAKEX(nAttr, nMethod, nIn, nOut, noIn, noOut) \
+    ((((uint32_t)(nAttr) & 0x7u) << 29) |                                \
+     (((uint32_t)(nMethod) & 0x1fu) << 24) |                             \
+     (((uint32_t)(nIn) & 0xffu) << 16) |                                 \
+     (((uint32_t)(nOut) & 0xffu) << 8) |                                 \
+     (((uint32_t)(noIn) & 0xfu) << 4) |                                  \
+      ((uint32_t)(noOut) & 0xfu))
+
+typedef int (*fn_remote_handle64_open)(const char *name, remote_handle64_t *ph);
+typedef int (*fn_remote_handle64_invoke)(remote_handle64_t h, uint32_t sc, remote_arg_t *pra);
+typedef int (*fn_remote_handle64_close)(remote_handle64_t h);
+
+typedef union {
+    uint32_t u;
+    float    f;
+} u32f_t;
+
+#define MAX_ZONES 16
+#define PATH_CAP  320
+
+struct hexrt_sysmon {
+    void *dl_handle;
+    fn_remote_handle64_open   rpc_open;
+    fn_remote_handle64_invoke rpc_invoke;
+    fn_remote_handle64_close  rpc_close;
+
+    remote_handle64_t handle;
+    bool              sysmon_inited;
+    bool              primed;
+
+    char cdsp_state_path[PATH_CAP];
+    char adsp_state_path[PATH_CAP];
+    char nsp_temp_paths[8][PATH_CAP];
+    int  nsp_sensor_count;
+    char gpu_temp_paths[8][PATH_CAP];
+    int  gpu_sensor_count;
+    char cpu_temp_paths[MAX_ZONES][PATH_CAP];
+    int  cpu_sensor_count;
+
+    char bat_power_path[PATH_CAP];
+    char bat_status_path[PATH_CAP];
+    char bat_cap_path[PATH_CAP];
+    char device_name[128];
+};
+
+static int64_t monotonic_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000);
+}
+
+static bool read_line_trimmed(const char *path, char *buf, size_t len) {
+    if (!path || !path[0]) return false;
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    bool ok = fgets(buf, (int)len, f) != NULL;
+    fclose(f);
+    if (!ok) return false;
+    size_t n = strlen(buf);
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || isspace((unsigned char)buf[n - 1]))) {
+        buf[--n] = '\0';
+    }
+    return true;
+}
+
+static bool read_int64_file(const char *path, int64_t *val) {
+    char buf[64];
+    if (!read_line_trimmed(path, buf, sizeof(buf))) return false;
+    char *end = NULL;
+    long long v = strtoll(buf, &end, 10);
+    if (end == buf) return false;
+    *val = (int64_t)v;
+    return true;
+}
+
+static float clamp_pct(float v) {
+    if (!isfinite(v) || v < 0.0f) return 0.0f;
+    if (v > 100.0f) return 100.0f;
+    return v;
+}
+
+static void discover_sysfs(hexrt_sysmon_t *ctx) {
+    /* Discover remoteproc cdsp / adsp */
+    DIR *d = opendir("/sys/class/remoteproc");
+    if (d) {
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL) {
+            if (strncmp(ent->d_name, "remoteproc", 10) != 0) continue;
+            char name_path[PATH_CAP], name_val[64];
+            snprintf(name_path, sizeof(name_path), "/sys/class/remoteproc/%s/name", ent->d_name);
+            if (!read_line_trimmed(name_path, name_val, sizeof(name_val))) continue;
+            if (strcmp(name_val, "cdsp") == 0) {
+                snprintf(ctx->cdsp_state_path, sizeof(ctx->cdsp_state_path),
+                         "/sys/class/remoteproc/%s/state", ent->d_name);
+            } else if (strcmp(name_val, "adsp") == 0) {
+                snprintf(ctx->adsp_state_path, sizeof(ctx->adsp_state_path),
+                         "/sys/class/remoteproc/%s/state", ent->d_name);
+            }
+        }
+        closedir(d);
+    }
+
+    /* Discover NSP, GPUSS, and CPU thermal zones */
+    d = opendir("/sys/class/thermal");
+    if (d) {
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL) {
+            if (strncmp(ent->d_name, "thermal_zone", 12) != 0) continue;
+            char type_path[PATH_CAP], type_val[64];
+            snprintf(type_path, sizeof(type_path), "/sys/class/thermal/%s/type", ent->d_name);
+            if (!read_line_trimmed(type_path, type_val, sizeof(type_val))) continue;
+            if (strncmp(type_val, "nsp", 3) == 0 && ctx->nsp_sensor_count < 8) {
+                snprintf(ctx->nsp_temp_paths[ctx->nsp_sensor_count++], PATH_CAP,
+                         "/sys/class/thermal/%s/temp", ent->d_name);
+            } else if (strncmp(type_val, "gpuss", 5) == 0 && ctx->gpu_sensor_count < 8) {
+                snprintf(ctx->gpu_temp_paths[ctx->gpu_sensor_count++], PATH_CAP,
+                         "/sys/class/thermal/%s/temp", ent->d_name);
+            } else if (strncmp(type_val, "cpu", 3) == 0 && ctx->cpu_sensor_count < MAX_ZONES) {
+                snprintf(ctx->cpu_temp_paths[ctx->cpu_sensor_count++], PATH_CAP,
+                         "/sys/class/thermal/%s/temp", ent->d_name);
+            }
+        }
+        closedir(d);
+    }
+
+    /* Discover battery power supply (prefer qcom-battmgr-bat, fallback any BAT*) */
+    if (access("/sys/class/power_supply/qcom-battmgr-bat/power_now", R_OK) == 0) {
+        snprintf(ctx->bat_power_path, sizeof(ctx->bat_power_path),
+                 "/sys/class/power_supply/qcom-battmgr-bat/power_now");
+        snprintf(ctx->bat_status_path, sizeof(ctx->bat_status_path),
+                 "/sys/class/power_supply/qcom-battmgr-bat/status");
+        snprintf(ctx->bat_cap_path, sizeof(ctx->bat_cap_path),
+                 "/sys/class/power_supply/qcom-battmgr-bat/capacity");
+    } else {
+        d = opendir("/sys/class/power_supply");
+        if (d) {
+            struct dirent *ent;
+            while ((ent = readdir(d)) != NULL) {
+                if (ent->d_name[0] == '.') continue;
+                char p[PATH_CAP];
+                snprintf(p, sizeof(p), "/sys/class/power_supply/%s/power_now", ent->d_name);
+                if (access(p, R_OK) == 0) {
+                    snprintf(ctx->bat_power_path, sizeof(ctx->bat_power_path), "%s", p);
+                    snprintf(ctx->bat_status_path, sizeof(ctx->bat_status_path),
+                             "/sys/class/power_supply/%s/status", ent->d_name);
+                    snprintf(ctx->bat_cap_path, sizeof(ctx->bat_cap_path),
+                             "/sys/class/power_supply/%s/capacity", ent->d_name);
+                    break;
+                }
+            }
+            closedir(d);
+        }
+    }
+
+    /* Device / NPU friendly name */
+    char dt_compat[512] = {0};
+    FILE *f = fopen("/sys/firmware/devicetree/base/compatible", "rb");
+    if (f) {
+        size_t n = fread(dt_compat, 1, sizeof(dt_compat) - 1, f);
+        fclose(f);
+        for (size_t i = 0; i < n; i++) {
+            if (dt_compat[i] == '\0') dt_compat[i] = ' ';
+        }
+    }
+    char soc_id[64] = {0};
+    read_line_trimmed("/sys/devices/soc0/soc_id", soc_id, sizeof(soc_id));
+    if (strstr(dt_compat, "x1p42100") || strstr(dt_compat, "x1e80100") ||
+        strstr(dt_compat, "x1p") || strstr(dt_compat, "hamoa") ||
+        strcmp(soc_id, "603") == 0 || strcmp(soc_id, "647") == 0 ||
+        ctx->nsp_sensor_count >= 4) {
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "Hexagon HTP v73 (45 TOPS)");
+    } else {
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "Qualcomm Hexagon NPU");
+    }
+}
+
+static void ensure_dsp_lib_path(void) {
+    const char *cur = getenv("ADSP_LIBRARY_PATH");
+    if (!cur || !cur[0]) {
+        setenv("ADSP_LIBRARY_PATH", "/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp", 0);
+    } else if (!strstr(cur, "/usr/lib/dsp/cdsp")) {
+        char merged[1024];
+        snprintf(merged, sizeof(merged), "%s;/usr/lib/dsp/cdsp", cur);
+        setenv("ADSP_LIBRARY_PATH", merged, 1);
+    }
+}
+
+static bool init_fastrpc_sysmon(hexrt_sysmon_t *ctx) {
+    if (access("/dev/fastrpc-cdsp", R_OK | W_OK) != 0) return false;
+    ensure_dsp_lib_path();
+
+    const char *uri = "file:///libsysmonquery_skel.so?sysmonquery_skel_handle_invoke&_modver=1.0&_dom=cdsp";
+
+    /* Snapdragon X (X1P-42-100 / X1E80100) FastRPC context-bank quirk:
+     * slot 0 has >=512MB contiguous IOVA, slot 1 has only 256MB, slots 2+ have >=1024MB.
+     * If a long-lived monitor takes slot 0, the next LLM/NPU workload lands on slot 1 and
+     * fails fastrpc_mmap(>256MB). Briefly holding slot 0 in a short-lived helper child
+     * parks sysmonquery (which needs 0 DMA IOVA) onto slot 1 and frees slot 0 immediately. */
+    int p2c[2] = { -1, -1 };
+    int c2p[2] = { -1, -1 };
+    pid_t dodge_pid = -1;
+    if (pipe(p2c) == 0 && pipe(c2p) == 0) {
+        dodge_pid = fork();
+        if (dodge_pid == 0) {
+            close(p2c[1]);
+            close(c2p[0]);
+            void *dl = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
+            if (!dl) dl = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
+            remote_handle64_t ch = 0;
+            fn_remote_handle64_open c_open = NULL;
+            fn_remote_handle64_close c_close = NULL;
+            if (dl) {
+                void *so = dlsym(dl, "remote_handle64_open");
+                void *sc = dlsym(dl, "remote_handle64_close");
+                memcpy(&c_open, &so, sizeof(so));
+                memcpy(&c_close, &sc, sizeof(sc));
+                if (c_open) (void)c_open(uri, &ch);
+            }
+            char sig = 1;
+            ssize_t w = write(c2p[1], &sig, 1);
+            (void)w;
+            ssize_t r = read(p2c[0], &sig, 1);
+            (void)r;
+            if (ch && c_close) c_close(ch);
+            if (dl) dlclose(dl);
+            _exit(0);
+        } else if (dodge_pid > 0) {
+            close(p2c[0]);
+            close(c2p[1]);
+            char sig = 0;
+            ssize_t r = read(c2p[0], &sig, 1);
+            (void)r;
+        } else {
+            close(p2c[0]); close(p2c[1]);
+            close(c2p[0]); close(c2p[1]);
+            p2c[1] = c2p[0] = -1;
+        }
+    }
+
+    ctx->dl_handle = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
+    if (!ctx->dl_handle) ctx->dl_handle = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
+
+    bool opened = false;
+    if (ctx->dl_handle) {
+        void *s_open   = dlsym(ctx->dl_handle, "remote_handle64_open");
+        void *s_invoke = dlsym(ctx->dl_handle, "remote_handle64_invoke");
+        void *s_close  = dlsym(ctx->dl_handle, "remote_handle64_close");
+        memcpy(&ctx->rpc_open, &s_open, sizeof(s_open));
+        memcpy(&ctx->rpc_invoke, &s_invoke, sizeof(s_invoke));
+        memcpy(&ctx->rpc_close, &s_close, sizeof(s_close));
+        if (ctx->rpc_open && ctx->rpc_invoke && ctx->rpc_close) {
+            if (ctx->rpc_open(uri, &ctx->handle) == 0) {
+                opened = true;
+            } else {
+                ctx->handle = 0;
+            }
+        }
+    }
+
+    if (dodge_pid > 0) {
+        char sig = 1;
+        ssize_t w = write(p2c[1], &sig, 1);
+        (void)w;
+        waitpid(dodge_pid, NULL, 0);
+        close(p2c[1]);
+        close(c2p[0]);
+    }
+
+    if (!opened) return false;
+
+    uint32_t in_init[1] = { 0 };
+    remote_arg_t pra_init[1] = { { .buf = { in_init, sizeof(in_init) } } };
+    if (ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 2, 1, 0, 0, 0), pra_init) != 0) {
+        ctx->rpc_close(ctx->handle);
+        ctx->handle = 0;
+        return false;
+    }
+
+    ctx->sysmon_inited = true;
+
+    /* Perform one priming query so firmware initializes its delta window
+     * (sample 0 always returns clk=1 and a stale startup utilization sentinel). */
+    u32f_t prof[64];
+    memset(prof, 0, sizeof(prof));
+    uint32_t in_get[2] = { (uint32_t)sizeof(prof), 0u };
+    uint32_t no_metrics = 0;
+    remote_arg_t pra_get[3] = {
+        { .buf = { in_get, sizeof(in_get) } },
+        { .buf = { &no_metrics, sizeof(no_metrics) } },
+        { .buf = { prof, sizeof(prof) } }
+    };
+    if (ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 3, 1, 2, 0, 0), pra_get) == 0) {
+        ctx->primed = true;
+    }
+    return true;
+}
+
+hexrt_sysmon_t *hexrt_sysmon_open(void) {
+    hexrt_sysmon_t *ctx = (hexrt_sysmon_t *)calloc(1, sizeof(*ctx));
+    if (!ctx) return NULL;
+    discover_sysfs(ctx);
+    init_fastrpc_sysmon(ctx);
+    return ctx;
+}
+
+int hexrt_sysmon_read(hexrt_sysmon_t *ctx, hexrt_sysmon_sample_t *out) {
+    if (!ctx || !out) return -EINVAL;
+    memset(out, 0, sizeof(*out));
+    out->timestamp_us = monotonic_us();
+    out->nsp_temp_c = NAN;
+    out->gpu_temp_c = NAN;
+    out->cpu_temp_c = NAN;
+    out->battery_power_w = NAN;
+    out->battery_capacity = -1;
+
+    char buf[64];
+    if (read_line_trimmed(ctx->cdsp_state_path, buf, sizeof(buf))) {
+        out->cdsp_running = (strcmp(buf, "running") == 0);
+    }
+    if (read_line_trimmed(ctx->adsp_state_path, buf, sizeof(buf))) {
+        out->adsp_running = (strcmp(buf, "running") == 0);
+    }
+
+    /* NSP thermal sensors */
+    float nsp_max = -1000.0f;
+    out->nsp_sensor_count = ctx->nsp_sensor_count;
+    for (int i = 0; i < ctx->nsp_sensor_count; i++) {
+        int64_t mc = 0;
+        if (read_int64_file(ctx->nsp_temp_paths[i], &mc)) {
+            float c = (float)mc / 1000.0f;
+            out->nsp_temps_c[i] = c;
+            if (c > nsp_max) nsp_max = c;
+        } else {
+            out->nsp_temps_c[i] = NAN;
+        }
+    }
+    if (nsp_max > -999.0f) out->nsp_temp_c = nsp_max;
+
+    /* GPU thermal */
+    float gpu_max = -1000.0f;
+    for (int i = 0; i < ctx->gpu_sensor_count; i++) {
+        int64_t mc = 0;
+        if (read_int64_file(ctx->gpu_temp_paths[i], &mc)) {
+            float c = (float)mc / 1000.0f;
+            if (c > gpu_max) gpu_max = c;
+        }
+    }
+    if (gpu_max > -999.0f) out->gpu_temp_c = gpu_max;
+
+    /* CPU thermal */
+    float cpu_max = -1000.0f;
+    for (int i = 0; i < ctx->cpu_sensor_count; i++) {
+        int64_t mc = 0;
+        if (read_int64_file(ctx->cpu_temp_paths[i], &mc)) {
+            float c = (float)mc / 1000.0f;
+            if (c > cpu_max) cpu_max = c;
+        }
+    }
+    if (cpu_max > -999.0f) out->cpu_temp_c = cpu_max;
+
+    /* Battery power & capacity */
+    int64_t uw = 0;
+    if (read_int64_file(ctx->bat_power_path, &uw)) {
+        out->battery_power_w = (float)llabs(uw) / 1e6f;
+    }
+    if (!read_line_trimmed(ctx->bat_status_path, out->battery_status, sizeof(out->battery_status))) {
+        snprintf(out->battery_status, sizeof(out->battery_status), "Unknown");
+    }
+    int64_t cap = 0;
+    if (read_int64_file(ctx->bat_cap_path, &cap)) {
+        out->battery_capacity = (int)cap;
+    }
+
+    /* Live FastRPC sysmonquery telemetry */
+    if (ctx->sysmon_inited && ctx->handle) {
+        u32f_t prof[64];
+        memset(prof, 0, sizeof(prof));
+        uint32_t in_get[2] = { (uint32_t)sizeof(prof), 0u };
+        uint32_t no_metrics = 0;
+        remote_arg_t pra_get[3] = {
+            { .buf = { in_get, sizeof(in_get) } },
+            { .buf = { &no_metrics, sizeof(no_metrics) } },
+            { .buf = { prof, sizeof(prof) } }
+        };
+        int rc = ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 3, 1, 2, 0, 0), pra_get);
+        if (rc == 0 && no_metrics >= 5) {
+            /* If clk <= 1, firmware hasn't completed first delta window yet; return 0% busy */
+            if (prof[1].u <= 1u) {
+                out->sysmon_active = true;
+                out->npu_busy_pct  = 0.0f;
+                out->hvx_busy_pct  = 0.0f;
+                out->hmx_busy_pct  = 0.0f;
+                out->cdsp_clk_khz  = 0u;
+            } else {
+                out->sysmon_active = true;
+                out->npu_busy_pct  = clamp_pct(prof[0].f);
+                out->cdsp_clk_khz  = prof[1].u;
+                out->raw_metric2   = prof[2].u;
+                out->hvx_busy_pct  = clamp_pct(prof[3].f);
+                out->hmx_busy_pct  = clamp_pct(prof[4].f);
+            }
+        }
+    }
+
+    return 0;
+}
+
+const char *hexrt_sysmon_device_name(const hexrt_sysmon_t *ctx) {
+    if (!ctx || !ctx->device_name[0]) return "Qualcomm Hexagon NPU";
+    return ctx->device_name;
+}
+
+void hexrt_sysmon_close(hexrt_sysmon_t *ctx) {
+    if (!ctx) return;
+    if (ctx->sysmon_inited && ctx->handle && ctx->rpc_invoke) {
+        uint32_t in_deinit[1] = { 0 };
+        remote_arg_t pra[1] = { { .buf = { in_deinit, sizeof(in_deinit) } } };
+        ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 4, 1, 0, 0, 0), pra);
+    }
+    if (ctx->handle && ctx->rpc_close) {
+        ctx->rpc_close(ctx->handle);
+    }
+    if (ctx->dl_handle) {
+        dlclose(ctx->dl_handle);
+    }
+    free(ctx);
+}

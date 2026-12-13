@@ -1,0 +1,24 @@
+[project]
+name = "hexrt"
+version = "0.1.0"
+description = "Qualcomm Hexagon NPU runtime, tooling, and always-on AI applications"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
+    "onnxruntime-qnn==2.8.0; sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+markers = ["hil: requires Hexagon HTP hardware and provisioned models"]
+addopts = "-m 'not hil'"

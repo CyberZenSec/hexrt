@@ -1,0 +1,35 @@
+recipe = "qwen3.6-35b-a3b-llamacpp-hexagon-hybrid"
+measured_at = "2026-12-09"
+image = "ghcr.io/omacom/omarchy-local-ai/llamacpp-hexagon:v73-b13083"
+ctx = 32768
+load_seconds = 8.5
+method = "hex-hetero-moe.py + hexstat --bench + CdspBigBankGuard (llama-bench -dev HTP0/HTP1 -ngl 99 -sm layer -ncmoe 40 --no-host 1 -fa 1 -p 256 -n 32 -r 1)"
+
+[machine]
+platform = "arm64"
+gpu = "qualcomm-hexagon-v73"
+ram_class = 32
+system = "HP OmniBook 5 Laptop 14-he0xxx"
+kernel = "7.3.6-51-omarchy"
+cpu = "Qualcomm Snapdragon X Plus X1P-42-100 (8-core Oryon)"
+
+[memory]
+observed_at_load_gib = 18.5
+total_gib = 30.0
+
+[short]
+prompt_tokens = 256
+completion_tokens = 32
+ttft_s = 2.68
+prefill_tok_s = 95.6
+decode_tok_s = 8.32
+total_s = 6.53
+
+[npu_telemetry]
+npu_peak_pct = 53.7
+hvx_peak_pct = 45.3
+hmx_peak_pct = 1.3
+cdsp_clock_mhz = 1401.6
+nsp_peak_temp_c = 48.3
+cpu_baseline_prefill_tok_s = 55.0
+prefill_speedup_vs_cpu = 1.74

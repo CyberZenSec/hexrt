@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# hex-mpv-vsr — Real-time Hexagon HTP v73 2x INT8 Super-Resolution + Adreno RCAS playback in mpv
+# Usage: hex-mpv-vsr <video-file-or-url> [540p|720p] [1920x1200]
+set -euo pipefail
+
+if [ $# -lt 1 ]; then
+    echo "Usage: $0 <video-file-or-url> [540p|720p] [WxH (default 1920x1200)]" >&2
+    exit 1
+fi
+
+INPUT="$1"
+RES="${2:-540p}"
+OUT_SIZE="${3:-1920x1200}"
+OUT_W="${OUT_SIZE%x*}"
+OUT_H="${OUT_SIZE#*x}"
+
+${HEXRT_ROOT:-$HOME/Work/hexrt}/.venv/bin/python ${HEXRT_ROOT:-$HOME/Work/hexrt}/tools/hex-vsr.py \
+    --input "${INPUT}" \
+    --res "${RES}" \
+    --out-size "${OUT_SIZE}" \
+    --raw-stdout \
+    | mpv --demuxer=rawvideo \
+          --demuxer-rawvideo-w="${OUT_W}" \
+          --demuxer-rawvideo-h="${OUT_H}" \
+          --demuxer-rawvideo-mp-format=rgb24 \
+          --demuxer-rawvideo-fps=60 \
+          --title="hex-vsr (Hexagon HTP v73 + Adreno RCAS)" \
+          -

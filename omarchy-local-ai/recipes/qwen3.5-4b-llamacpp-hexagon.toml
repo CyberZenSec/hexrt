@@ -1,0 +1,27 @@
+name = "Qwen3.5 4B (Hexagon HTP v73)"
+runtime = "llamacpp-hexagon"
+vendor = "qwen"
+architecture = "dense"
+
+[[hardware]]
+gpu = "qualcomm-hexagon-v73"
+measured = "measurements/qwen3.5-4b-llamacpp-hexagon-snapdragon-x.toml"
+
+[[artifacts]]
+repo = "unsloth/Qwen3.5-4B-GGUF"
+license = "apache-2.0"
+files = ["Qwen3.5-4B-Q4_K_M.gguf"]
+model = "Qwen3.5-4B-Q4_K_M.gguf"
+
+[[variant]]
+ctx = 32768
+peak_ram_gib = 4.2
+peak_gpu_gib = 3.2
+
+[sampling]
+temperature = 0.7
+top_p = 0.95
+top_k = 20
+
+[server]
+args = ["--parallel", "1", "--threads", "6", "--cache-reuse", "256"]

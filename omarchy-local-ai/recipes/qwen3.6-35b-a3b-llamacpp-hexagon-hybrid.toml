@@ -1,0 +1,29 @@
+name = "Qwen3.6 35B-A3B (Hybrid Hexagon HTP v73 + Oryon i8mm)"
+runtime = "llamacpp-hexagon"
+vendor = "qwen"
+architecture = "moe"
+
+[[hardware]]
+gpu = "qualcomm-hexagon-v73"
+measured = "measurements/qwen3.6-35b-a3b-llamacpp-hexagon-hybrid-snapdragon-x.toml"
+
+[[artifacts]]
+repo = "unsloth/Qwen3.6-35B-A3B-GGUF"
+license = "apache-2.0"
+files = ["Qwen3.6-35B-A3B-Q3_K_S.gguf"]
+model = "Qwen3.6-35B-A3B-Q3_K_S.gguf"
+
+[[variant]]
+ctx = 32768
+peak_ram_gib = 18.5
+peak_gpu_gib = 2.5
+
+[sampling]
+temperature = 0.7
+top_p = 0.95
+top_k = 20
+
+# Runs dense attention & shared FFN layers on Hexagon HTP0 while keeping 16 GB routed MoE experts
+# on 8-core Oryon ARM64 i8mm unified LPDDR5X RAM.
+[server]
+args = ["--parallel", "1", "--threads", "6", "--override-tensor", "\\.ffn_.*_exps\\.=CPU"]

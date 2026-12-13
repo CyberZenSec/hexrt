@@ -1,0 +1,17 @@
+# Upstream-ready omarchy-local-ai runtime container for Qualcomm Snapdragon X Hexagon HTP v73
+# Passes /dev/fastrpc-cdsp, /dev/dma_heap/system, and host /usr/lib/dsp/cdsp into rootless Podman.
+FROM archlinux:latest
+
+RUN pacman -Syu --noconfirm && \
+    pacman -S --noconfirm --needed base-devel cmake git ninja curl libfastrpc && \
+    pacman -Scc --noconfirm
+
+ENV DSPQUEUE_QUEUE_MONITOR=2
+ENV ADSP_LIBRARY_PATH="/opt/llamacpp-hexagon/lib;/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp"
+ENV LD_LIBRARY_PATH="/opt/llamacpp-hexagon/lib"
+ENV PATH="/opt/llamacpp-hexagon/bin:${PATH}"
+
+# Expects prebuilt or CI-built llama-server + libggml-hexagon.so + libggml-htp-v73.so in /opt/llamacpp-hexagon
+WORKDIR /opt/llamacpp-hexagon
+EXPOSE 8080
+ENTRYPOINT ["llama-server"]

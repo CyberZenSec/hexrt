@@ -1,0 +1,13 @@
+{
+  "title": "Hexagon HTP v73 NPU",
+  "tooltip": "Hexagon NPU %1% · HVX %2% · HMX %3% · %4°C",
+  "npu": "NPU",
+  "hvx": "HVX Vector",
+  "hmx": "HMX Matrix",
+  "clock": "Clock",
+  "temp": "NSP Temp",
+  "power": "Power",
+  "status.running": "CDSP Active",
+  "status.offline": "CDSP Offline",
+  "hint.click": "Left click: details · Right click: open btop"
+}

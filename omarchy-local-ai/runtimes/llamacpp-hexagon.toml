@@ -1,0 +1,22 @@
+# llama.cpp's llama-server with Qualcomm Hexagon HTP v73 backend (libggml-hexagon.so + libggml-htp-v73.so)
+# Runs natively on Qualcomm Snapdragon X Plus / X Elite (ARM64) via FastRPC (/dev/fastrpc-cdsp + /dev/dma_heap/system).
+# Uses DSPQUEUE_QUEUE_MONITOR=2 for optimal FastRPC queue pacing and supports hybrid MoE offload
+# (dense attention/shared layers on HTP0 + routed MoE experts on 8-core Oryon i8mm CPU).
+image = "ghcr.io/omacom/omarchy-local-ai/llamacpp-hexagon:v73-b13083"
+tier = "third-party"
+port = 8080
+command = ["llama-server", "--host", "0.0.0.0", "--port", "8080", "--offline", "--no-webui", "--device", "HTP0", "--gpu-layers", "all", "--flash-attn", "on"]
+health = { probe = ["curl", "-fsS", "--max-time", "4", "http://127.0.0.1:8080/health"] }
+run = { devices = ["/dev/fastrpc-cdsp", "/dev/dma_heap/system"], mounts = ["/usr/lib/dsp/cdsp:/usr/lib/dsp/cdsp:ro"], env = { DSPQUEUE_QUEUE_MONITOR = "2", ADSP_LIBRARY_PATH = "/opt/llamacpp-hexagon/lib;/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp" }, group_add = "keep-groups" }
+gpus = ["qualcomm-hexagon-v73"]
+reserved = ["--host", "--port", "--api-key", "--api-key-file", "--offline", "--webui", "--ui", "--no-webui", "--no-ui", "--path", "--tools", "--tools-runtime", "--agent", "-ag", "--no-agent", "-no-ag", "--allow-unauthenticated-tools", "--mcp-servers-config", "--mcp-servers-json", "--ui-mcp-proxy", "--webui-mcp-proxy", "--no-ui-mcp-proxy", "--no-webui-mcp-proxy", "--rpc", "--props", "--hf-repo", "-hf", "-hfr", "--hf-file", "-hff", "--hf-token", "-hft", "--model-url", "-mu", "--docker-repo", "-dr", "--mmproj-url", "-mmu", "--spec-draft-hf", "-hfd", "-hfrd", "--hf-repo-draft", "--models-dir", "--models-preset", "--slot-save-path", "--media-path", "--log-file", "--ssl-key-file", "--ssl-cert-file", "LLAMA_API_KEY", "HF_TOKEN"]
+
+[inputs]
+model = { arg = "--model" }
+draft = { arg = "--model-draft" }
+ctx = { arg = "--ctx-size" }
+alias = { arg = "--alias" }
+key = { env = "LLAMA_API_KEY" }
+temperature = { arg = "--temp" }
+top_p = { arg = "--top-p" }
+top_k = { arg = "--top-k" }

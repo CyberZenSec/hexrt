@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Model-Router Teacher Distillation Timer for Hex Sentinel
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=hex-sentinel-distill.service
+
+[Install]
+WantedBy=timers.target

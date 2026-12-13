@@ -1,0 +1,12 @@
+{
+  "model": "hex_ae_net_int8.onnx",
+  "rank": 16,
+  "sample_count": 315,
+  "real_samples": 25,
+  "p50_mse": 0.001255,
+  "p95_mse": 0.00387,
+  "p99_mse": 0.013643,
+  "parity_lsb": 0.04,
+  "htp_p50_ms": 0.151,
+  "trained_at": 1797095058.707551
+}

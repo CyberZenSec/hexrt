@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "cyberzensec.npu",
+  "name": "Hexagon NPU",
+  "version": "1.0.0",
+  "author": "CyberZenSec",
+  "description": "Live Qualcomm Hexagon HTP v73 NPU utilization, HVX/HMX engines, clock, and NSP temperature",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Hexagon NPU",
+    "description": "Shows live Hexagon NPU load, HVX/HMX utilization, clock, and NSP thermal status",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

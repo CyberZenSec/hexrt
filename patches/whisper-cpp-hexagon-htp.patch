@@ -1,0 +1,56 @@
+diff --git i/src/whisper.cpp w/src/whisper.cpp
+index 5979ba0..ad04dcf 100644
+--- i/src/whisper.cpp
++++ w/src/whisper.cpp
+@@ -3471,8 +3471,12 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+ 
+     // at this point, we don't know yet how many decoders will be used
+     // later during decoding, if more decoders are used, we will recreate the KV cache respectively
++    ggml_backend_t kv_backend = state->backends[0];
++    if (state->backends.size() > 1 && strncmp(ggml_backend_name(kv_backend), "HTP", 3) == 0) {
++        kv_backend = state->backends.back();
++    }
+     state->kv_self_n_dec = 1;
+-    if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++    if (!whisper_kv_cache_init(state->kv_self, kv_backend, ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+                 GGML_PAD(ctx->model.hparams.n_text_ctx, 256))) {
+@@ -3486,7 +3490,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+         WHISPER_LOG_INFO("%s: kv self size  = %7.2f MB\n", __func__, memory_size / 1e6);
+     }
+ 
+-    if (!whisper_kv_cache_init(state->kv_cross, state->backends[0], ctx->itype,
++    if (!whisper_kv_cache_init(state->kv_cross, kv_backend, ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+                 GGML_PAD(ctx->model.hparams.n_audio_ctx, 256))) {
+@@ -3500,7 +3504,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+         WHISPER_LOG_INFO("%s: kv cross size = %7.2f MB\n", __func__, memory_size / 1e6);
+     }
+ 
+-    if (!whisper_kv_cache_init(state->kv_pad, state->backends[0], ctx->itype,
++    if (!whisper_kv_cache_init(state->kv_pad, kv_backend, ctx->itype,
+                 ctx->model.hparams.n_audio_state,
+                 1,
+                 GGML_PAD(ctx->model.hparams.n_audio_ctx, 256))) {
+@@ -7330,13 +7334,17 @@ int whisper_full_with_state(
+                     const int factor = n_decoders_cur > 1 ? n_decoders_cur + 2 : 1;
+                     const int n_ctx  = GGML_PAD(ctx->model.hparams.n_text_ctx, 256);
+ 
+-                    if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++                    ggml_backend_t kv_be = state->backends[0];
++                    if (state->backends.size() > 1 && strncmp(ggml_backend_name(kv_be), "HTP", 3) == 0) {
++                        kv_be = state->backends.back();
++                    }
++                    if (!whisper_kv_cache_init(state->kv_self, kv_be, ctx->itype,
+                                 ctx->model.hparams.n_text_state,
+                                 ctx->model.hparams.n_text_layer,
+                                 n_ctx*factor)) {
+                         WHISPER_LOG_ERROR("%s: whisper_kv_cache_init() failed for self-attention cache\n", __func__);
+                         // Re-init the kv cache to its initial state as we freed it above.
+-                        if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++                        if (!whisper_kv_cache_init(state->kv_self, kv_be, ctx->itype,
+                                     ctx->model.hparams.n_text_state,
+                                     ctx->model.hparams.n_text_layer,
+                                     n_ctx)) {

@@ -1,0 +1,23 @@
+[Unit]
+Description=Hexagon HTP v73 Always-Warm FIM Code Autocomplete Server (Qwen3.5-2B)
+After=network.target
+
+[Service]
+Type=simple
+Environment="DSPQUEUE_QUEUE_MONITOR=2"
+Environment="GGML_HEXAGON_ARCH=v73"
+Environment="GGML_HEXAGON_OPPOLL=1"
+Environment="GGML_HEXAGON_HOSTBUF=0"
+Environment="GGML_HEXAGON_NDEV=2"
+Environment="GGML_HEXAGON_LIBHTP_DIR=%h/Work/tries/llama-snapdragon/llama-b13083/lib"
+Environment="ADSP_LIBRARY_PATH=%h/Work/tries/llama-snapdragon/llama-b13083/lib;/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp"
+Environment="LD_LIBRARY_PATH=%h/Work/tries/llama-snapdragon/llama-b13083/lib"
+ExecStart=%h/Work/tries/llama-snapdragon/llama-b13083/bin/llama-server \
+    --host 127.0.0.1 --port 8012 \
+    -m %h/Work/tries/llama.cpp/models/Qwen3.5-2B-Q4_0.gguf \
+    -dev HTP0,HTP1 -ngl 99 -sm layer --no-host -t 6 -c 16384 -fa on -np 1 -no-kvu --reasoning off --cache-reuse 256 --no-webui
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

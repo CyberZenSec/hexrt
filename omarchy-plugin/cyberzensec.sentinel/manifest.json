@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "cyberzensec.sentinel",
+  "name": "Hex Sentinel",
+  "version": "2.0.0",
+  "author": "CyberZenSec",
+  "description": "Always-on Qualcomm Hexagon HTP v73 neural threat shield with interactive SOC popup, Guard Mode containment, kill-chain telemetry, and Tier-2 AI triage",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Hex Sentinel",
+    "description": "Interactive Hexagon HTP v73 SOC shield with live telemetry, Guard Mode toggle, incident actions, and on-demand NPU AI triage",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

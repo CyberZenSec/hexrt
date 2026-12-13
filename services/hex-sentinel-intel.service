@@ -1,0 +1,10 @@
+[Unit]
+Description=Hexagon Sentinel Daily Offline Threat-Intelligence Feed Sync
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Work/hexrt/.venv/bin/python3 %h/Work/hexrt/tools/hex-sentinel.py intel-sync --timeout 25
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=120

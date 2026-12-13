@@ -1,0 +1,72 @@
+# hexrt CI skeleton.
+#
+# Runner tags:
+#   - The `hil` job exercises real Hexagon/CDSP hardware and therefore must run
+#     on a Snapdragon/Hexagon runner: tags: [snapdragon].
+#   - The unit-oriented jobs (lint, build, test) have no hardware dependency
+#     beyond a generic Linux toolchain and can run on a generic linux runner
+#     (no explicit tag needed; they inherit the default runner).
+#
+# No credentials or secrets are hardcoded here; runner registration/auth is
+# handled by the GitLab instance.
+#
+# Contract notes (scripts/labels are created in parallel):
+#   - ./scripts/bootstrap.sh supports --no-test (configure + build only).
+#   - CMake labels the test suite `unit` (no hardware) and `hil`
+#     (requires Snapdragon/Hexagon hardware; gated by HEXRT_HIL_STRICT=1).
+
+stages:
+  - lint
+  - build
+  - test
+  - hil
+
+default:
+  image: python:3.12-slim
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv --version
+
+lint:
+  stage: lint
+  script:
+    - ./scripts/check-paths.sh
+
+build:
+  stage: build
+  script:
+    - ./scripts/bootstrap.sh --no-test
+  artifacts:
+    paths:
+      - build/
+    expire_in: 1 day
+
+test:
+  stage: test
+  needs:
+    - build
+  script:
+    # The build artifact carries build/ but not .venv; recreate the same
+    # interpreter path that CMake recorded in Python3_EXECUTABLE.
+    - uv sync --frozen
+    - ctest --test-dir build --output-on-failure -L unit
+
+# Hardware-in-the-loop: only meaningful on a Snapdragon/Hexagon runner.
+# Manual by default so it never blocks a pipeline on hardware availability.
+hil:
+  stage: hil
+  needs:
+    - build
+  tags:
+    - snapdragon
+  # Manual HIL is optional for the generic pipeline: a passing lint/build/test
+  # run must stay green even when no Snapdragon runner is attached.
+  allow_failure: true
+  script:
+    - uv sync --frozen
+    - HEXRT_HIL_STRICT=1 ctest --test-dir build --output-on-failure -L hil
+  rules:
+    - when: manual

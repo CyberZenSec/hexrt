@@ -1,0 +1,13 @@
+{
+  "note": "Clean isolated run: qwen-npu and superwhisper services stopped so full Hexagon IOVA was free. hex-asr-daemon --selftest, 8 LibriSpeech clips (speaker 1272), 86.34 s total. Threads 4 (HTP) / 8 (CPU -ng).",
+  "test_set": "/tmp/ls/refs.json",
+  "results": [
+    {"model": "q4_0", "backend": "htp-v73", "wer_pct": 2.00, "errs": 4, "words": 200, "mean_ms": 160.9, "total_ms": 1286.9, "rtf": 0.0149, "warm_ms": 376.2},
+    {"model": "q4_0", "backend": "cpu-8t", "wer_pct": 2.00, "errs": 4, "words": 200, "mean_ms": 352.6, "total_ms": 2820.5, "rtf": 0.0327, "warm_ms": 197.4},
+    {"model": "q8_0", "backend": "htp-v73", "wer_pct": 2.50, "errs": 5, "words": 200, "mean_ms": 186.2, "total_ms": 1489.2, "rtf": 0.0172, "warm_ms": 490.2},
+    {"model": "q8_0", "backend": "cpu-8t", "wer_pct": 2.50, "errs": 5, "words": 200, "mean_ms": 356.2, "total_ms": 2849.8, "rtf": 0.0330, "warm_ms": 645.2},
+    {"model": "f16", "backend": "htp-v73", "wer_pct": 2.50, "errs": 5, "words": 200, "mean_ms": 177.5, "total_ms": 1420.2, "rtf": 0.0164, "warm_ms": 762.4},
+    {"model": "f16", "backend": "cpu-8t", "wer_pct": 2.50, "errs": 5, "words": 200, "mean_ms": 916.8, "total_ms": 7334.5, "rtf": 0.0849, "warm_ms": 966.3}
+  ],
+  "speedup_htp_vs_cpu": {"q4_0": 2.19, "q8_0": 1.91, "f16": 5.17}
+}

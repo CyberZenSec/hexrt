@@ -1,0 +1,12 @@
+# Recommended Snapdragon X Plus / X Elite (Qualcomm Hexagon HTP v73, 45 TOPS, 32 GB LPDDR5X) entries
+# Append to /usr/share/omarchy-local-ai/best.toml once qualcomm-hexagon-v73 GPU class is registered.
+
+[[class]]
+gpu = "qualcomm-hexagon-v73"
+ram_class = 32
+recipes = [
+    "qwen3.6-35b-a3b-llamacpp-hexagon-hybrid",
+    "qwen3.5-4b-llamacpp-hexagon",
+    "qwen3.5-2b-llamacpp-hexagon",
+    "qwen3.5-0.8b-llamacpp-hexagon",
+]

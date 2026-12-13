@@ -1,0 +1,178 @@
+[
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0000.wav",
+    "wall_s": 2.4623,
+    "text": "mr quilter is the apostle of the middle classes and we are glad to welcome his gospel",
+    "encode_time": 911.84,
+    "decode_time": 0.0,
+    "total_time": 2335.68,
+    "load_time": 728.03,
+    "mel_time": 4.79
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0000.wav",
+    "wall_s": 20.6051,
+    "text": "mr quilter is the apostle of the middle classes and we are glad to welcome his gospel",
+    "encode_time": 19181.87,
+    "decode_time": 0.0,
+    "total_time": 20492.45,
+    "load_time": 745.33,
+    "mel_time": 3.85
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0001.wav",
+    "wall_s": 2.3007,
+    "text": "nor is mr quilter's manner less interesting than his matter",
+    "encode_time": 911.4,
+    "decode_time": 11.3,
+    "total_time": 2193.19,
+    "load_time": 677.96,
+    "mel_time": 4.69
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0001.wav",
+    "wall_s": 20.4119,
+    "text": "nor is mr quilter's manner less interesting than his matter",
+    "encode_time": 19081.61,
+    "decode_time": 6.98,
+    "total_time": 20279.98,
+    "load_time": 758.9,
+    "mel_time": 3.7
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0002.wav",
+    "wall_s": 2.658,
+    "text": "he tells us that at this festive season of the year with christmas and roast beef looming before us similes drawn from eating and its results occur most readily to the mind",
+    "encode_time": 931.36,
+    "decode_time": 0.0,
+    "total_time": 2532.27,
+    "load_time": 693.84,
+    "mel_time": 6.64
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0002.wav",
+    "wall_s": 18.534,
+    "text": "he tells us that at this festive season of the year with christmas and roast beef looming before us similes drawn from eating and its results occur most readily to the mind",
+    "encode_time": 16721.23,
+    "decode_time": 0.0,
+    "total_time": 18393.82,
+    "load_time": 800.66,
+    "mel_time": 7.76
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0003.wav",
+    "wall_s": 2.5959,
+    "text": "He has grave doubts whether Sir Frederick Layton's work is really Greek after all, and can discover in it but little of rocky Ithaca.",
+    "encode_time": 914.19,
+    "decode_time": 11.45,
+    "total_time": 2470.92,
+    "load_time": 689.04,
+    "mel_time": 6.16
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0003.wav",
+    "wall_s": 18.3269,
+    "text": "He has grave doubts whether Sir Frederick Layton's work is really Greek after all, and can discover in it but little of rocky Ithaca.",
+    "encode_time": 16564.39,
+    "decode_time": 6.87,
+    "total_time": 18199.63,
+    "load_time": 793.07,
+    "mel_time": 134.73
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0004.wav",
+    "wall_s": 3.4813,
+    "text": "lenille's pictures are a sort of up guards and adam paintings and mason's exquisite idles are as national as a jingo poem mr burkett foster's landscapes smile at one much in the same way that mr carker used to flash his teeth and mr john collier gives his sitter a cheerful slap on the back before he says like a shampooer in a turkish bath next man",
+    "encode_time": 911.33,
+    "decode_time": 0.0,
+    "total_time": 3361.14,
+    "load_time": 700.29,
+    "mel_time": 12.78
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0004.wav",
+    "wall_s": 20.5947,
+    "text": "lenille's pictures are a sort of up guards and adam paintings and mason's exquisite idles are as national as a jingo poem mr burkett foster's landscapes smile at one much in the same way that mr carker used to flash his teeth and mr john collier gives his sitter a cheerful slap on the back before he says like a shampooer in a turkish bath next man",
+    "encode_time": 17785.16,
+    "decode_time": 0.0,
+    "total_time": 20465.14,
+    "load_time": 810.09,
+    "mel_time": 14.37
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0005.wav",
+    "wall_s": 2.5379,
+    "text": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate an expression.",
+    "encode_time": 942.13,
+    "decode_time": 0.0,
+    "total_time": 2391.83,
+    "load_time": 732.53,
+    "mel_time": 15.22
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0005.wav",
+    "wall_s": 18.7349,
+    "text": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate an expression.",
+    "encode_time": 17102.02,
+    "decode_time": 0.0,
+    "total_time": 18522.49,
+    "load_time": 836.84,
+    "mel_time": 7.29
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0006.wav",
+    "wall_s": 2.6006,
+    "text": "On the general principles of art, Mr. Quilter writes with equal lucidity:",
+    "encode_time": 927.48,
+    "decode_time": 0.0,
+    "total_time": 2429.0,
+    "load_time": 758.09,
+    "mel_time": 4.22
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0006.wav",
+    "wall_s": 18.8939,
+    "text": "On the general principles of art, Mr. Quilter writes with equal lucidity:",
+    "encode_time": 16987.3,
+    "decode_time": 0.0,
+    "total_time": 18735.79,
+    "load_time": 984.49,
+    "mel_time": 5.11
+  },
+  {
+    "backend": "htp-v73",
+    "wav": "1272-128104-0007.wav",
+    "wall_s": 2.5591,
+    "text": "Painting, he tells us, is of a different quality to mathematics and Finnish in art is adding more fact.",
+    "encode_time": 938.44,
+    "decode_time": 22.11,
+    "total_time": 2445.77,
+    "load_time": 807.28,
+    "mel_time": 8.88
+  },
+  {
+    "backend": "cpu",
+    "wav": "1272-128104-0007.wav",
+    "wall_s": 18.7356,
+    "text": "Painting, he tells us, is of a different quality to mathematics and Finnish in art is adding more fact.",
+    "encode_time": 17021.64,
+    "decode_time": 65.58,
+    "total_time": 18589.7,
+    "load_time": 837.66,
+    "mel_time": 5.86
+  }
+]

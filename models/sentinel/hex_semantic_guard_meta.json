@@ -1,0 +1,24 @@
+{
+  "out_scale": 0.1913424514410064,
+  "out_zp": 128,
+  "classes": [
+    "benign",
+    "shell_rce",
+    "cred_exfil",
+    "prompt_inj"
+  ],
+  "seq_len": 64,
+  "in_dim": 48,
+  "train_samples": 2645,
+  "train_acc": 1.0,
+  "train_loss": 0.1396,
+  "verify_backend": "CPU(ORT,HTP-busy)",
+  "parity_mean_lsb": 0.0,
+  "htp_p50_ms": 0.19,
+  "htp_p95_ms": 2.199,
+  "eval_tp": 11,
+  "eval_fn": 0,
+  "eval_tn": 14,
+  "eval_fp": 0,
+  "trained_at": 1797095424.212387
+}

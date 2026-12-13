@@ -1,0 +1,25 @@
+build/
+.venv/
+third_party/downloads/
+third_party/hexagon-llvm/
+third_party/hexagon-sdk/
+third_party/whisper.cpp/
+models/*.bin
+models/*.onnx
+models/*.hllm
+models/*.gguf
+models/**/*.bin
+models/**/*.onnx
+models/**/*.hllm
+models/**/*.safetensors
+models/**/*.gguf
+models/**/*.json
+# Model metadata is tracked; other JSON and weights stay ignored.
+!models/manifest.json
+!models/**/*_meta.json
+__pycache__/
+*.pyc
+*.o
+*.so
+*.so.*
+src/sentinel/ebpf/vmlinux.h

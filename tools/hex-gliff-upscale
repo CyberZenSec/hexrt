@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# hex-gliff-upscale — Stream upscaler for Gliff / Moonlight / RTP H.264 streams
+# Upscales 540p/720p remote desktop/game streams via Hexagon HTP v73 -> 1920x1200 OLED SSAA+RCAS
+set -euo pipefail
+
+STREAM_URL="${1:-}"
+RES="${2:-720p}"
+
+if [ -z "${STREAM_URL}" ]; then
+    echo "Usage: $0 <rtsp/udp/file-stream-url> [540p|720p]" >&2
+    exit 1
+fi
+
+exec ${HEXRT_ROOT:-$HOME/Work/hexrt}/tools/hex-mpv-vsr "${STREAM_URL}" "${RES}" "1920x1200"

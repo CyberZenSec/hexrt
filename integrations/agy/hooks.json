@@ -1,0 +1,17 @@
+{
+  "hex-sentinel-guardrail": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file|view_file|write_file|edit_file|read_url_content|fetch_url|web_fetch|browser_navigate",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/hexrt/.venv/bin/python3 /opt/hexrt/src/sentinel/agent_guardrail.py hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

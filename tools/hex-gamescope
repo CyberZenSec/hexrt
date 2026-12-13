@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# hex-gamescope — Wayland / gamescope launcher tuned for Snapdragon X Plus 1920x1200 OLED
+# Renders game at 720p/900p internal resolution with AMD FSR/RCAS + live hexstat NPU/power telemetry.
+# Usage: hex-gamescope [--res 720p|900p] [--bench] -- <game-command...>
+set -euo pipefail
+
+IN_W=1280
+IN_H=720
+USE_HEXSTAT=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --res)
+            shift
+            if [ "${1:-}" = "900p" ]; then IN_W=1600; IN_H=900; fi
+            shift
+            ;;
+        --bench)
+            USE_HEXSTAT=1
+            shift
+            ;;
+        --)
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+if [ $# -eq 0 ]; then
+    echo "Usage: $0 [--res 720p|900p] [--bench] -- <game-command...>" >&2
+    exit 1
+fi
+
+CMD=(gamescope -w "${IN_W}" -h "${IN_H}" -W 1920 -H 1200 -F fsr --fsr-sharpness 6 -f -- "$@")
+if [ "${USE_HEXSTAT}" = "1" ]; then
+    exec ${HEXRT_ROOT:-$HOME/Work/hexrt}/build/hexstat --bench -- "${CMD[@]}"
+else
+    exec "${CMD[@]}"
+fi

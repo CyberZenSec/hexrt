@@ -1,0 +1,15 @@
+[Unit]
+Description=Hexagon Sentinel Isolated Kernel nftables C2 Egress Blocklist (inet hex_sentinel)
+After=network-pre.target nftables.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /opt/hexrt/services/hex-sentinel-nft.conf
+ExecReload=/usr/bin/nft -f /opt/hexrt/services/hex-sentinel-nft.conf
+ExecStop=/usr/bin/nft flush set inet hex_sentinel blocked_v4
+ExecStop=/usr/bin/nft flush set inet hex_sentinel blocked_v6
+
+[Install]
+WantedBy=multi-user.target

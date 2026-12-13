@@ -1,0 +1,651 @@
+{
+ "model": "f16",
+ "clips": 80,
+ "words": 1995,
+ "errors": 42,
+ "wer_pct": 2.105,
+ "mean_ms": 189.4,
+ "ready": "{\"backend\":\"HTP\",\"engine\":\"parakeet-tdt-0.6b-v3\",\"ready\":true,\"threads\":4,\"vulkan_mmvq_forced\":false,\"warm_ms\":1433.9}",
+ "per_clip": [
+  {
+   "utt": "1272-128104-0000",
+   "speaker": "1272",
+   "ref": "MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS GOSPEL",
+   "hyp": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+   "wer": 0.0,
+   "asr_ms": 123.427
+  },
+  {
+   "utt": "1272-128104-0001",
+   "speaker": "1272",
+   "ref": "NOR IS MISTER QUILTER'S MANNER LESS INTERESTING THAN HIS MATTER",
+   "hyp": "Nor is mister Quilter's manner less interesting than his matter.",
+   "wer": 0.0,
+   "asr_ms": 100.208
+  },
+  {
+   "utt": "1272-128104-0002",
+   "speaker": "1272",
+   "ref": "HE TELLS US THAT AT THIS FESTIVE SEASON OF THE YEAR WITH CHRISTMAS AND ROAST BEEF LOOMING BEFORE US SIMILES DRAWN FROM EATING AND ITS RESULTS OCCUR MOST READILY TO THE MIND",
+   "hyp": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind.",
+   "wer": 0.0,
+   "asr_ms": 202.69
+  },
+  {
+   "utt": "1272-128104-0003",
+   "speaker": "1272",
+   "ref": "HE HAS GRAVE DOUBTS WHETHER SIR FREDERICK LEIGHTON'S WORK IS REALLY GREEK AFTER ALL AND CAN DISCOVER IN IT BUT LITTLE OF ROCKY ITHACA",
+   "hyp": "He has grave doubts whether Sir Frederick Leighton's work is really Greek after all, and can discover in it but little of Rocky Ithaca.",
+   "wer": 0.0,
+   "asr_ms": 161.982
+  },
+  {
+   "utt": "1272-128104-0004",
+   "speaker": "1272",
+   "ref": "LINNELL'S PICTURES ARE A SORT OF UP GUARDS AND AT EM PAINTINGS AND MASON'S EXQUISITE IDYLLS ARE AS NATIONAL AS A JINGO POEM MISTER BIRKET FOSTER'S LANDSCAPES SMILE AT ONE MUCH IN THE SAME WAY THAT MISTER CARKER USED TO FLASH HIS TEETH AND MISTER JOHN COLLIER GIVES HIS SITTER A CHEERFUL SLAP ON THE BACK BEFORE HE SAYS LIKE A SHAMPOOER IN A TURKISH BATH NEXT MAN",
+   "hyp": "Linnell's pictures are a sort of up guards an atom paintings, and Mason's exquisite idols are as national as a jingo poem. mister Burkett Foster's landscapes smile at one much in the same way that mister Carker used to flash his teeth. And mister John Collier gives his sitter a cheerful slap on the back, before he says, like a shampooer in a Turkish bath Next man",
+   "wer": 7.35,
+   "asr_ms": 441.212
+  },
+  {
+   "utt": "1272-128104-0005",
+   "speaker": "1272",
+   "ref": "IT IS OBVIOUSLY UNNECESSARY FOR US TO POINT OUT HOW LUMINOUS THESE CRITICISMS ARE HOW DELICATE IN EXPRESSION",
+   "hyp": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression.",
+   "wer": 0.0,
+   "asr_ms": 150.977
+  },
+  {
+   "utt": "1272-128104-0006",
+   "speaker": "1272",
+   "ref": "ON THE GENERAL PRINCIPLES OF ART MISTER QUILTER WRITES WITH EQUAL LUCIDITY",
+   "hyp": "On the general principles of art, mister Quilter writes with equal lucidity.",
+   "wer": 0.0,
+   "asr_ms": 113.448
+  },
+  {
+   "utt": "1272-128104-0007",
+   "speaker": "1272",
+   "ref": "PAINTING HE TELLS US IS OF A DIFFERENT QUALITY TO MATHEMATICS AND FINISH IN ART IS ADDING MORE FACT",
+   "hyp": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more fact.",
+   "wer": 0.0,
+   "asr_ms": 150.455
+  },
+  {
+   "utt": "1272-128104-0008",
+   "speaker": "1272",
+   "ref": "AS FOR ETCHINGS THEY ARE OF TWO KINDS BRITISH AND FOREIGN",
+   "hyp": "As for etchings, they are of two kinds British and foreign.",
+   "wer": 0.0,
+   "asr_ms": 104.96
+  },
+  {
+   "utt": "1272-128104-0009",
+   "speaker": "1272",
+   "ref": "HE LAMENTS MOST BITTERLY THE DIVORCE THAT HAS BEEN MADE BETWEEN DECORATIVE ART AND WHAT WE USUALLY CALL PICTURES MAKES THE CUSTOMARY APPEAL TO THE LAST JUDGMENT AND REMINDS US THAT IN THE GREAT DAYS OF ART MICHAEL ANGELO WAS THE FURNISHING UPHOLSTERER",
+   "hyp": "He laments most bitterly the divorce that has been made between decorative art and what we usually call pictures, makes a customary appeal to the last judgment and reminds us that in the great days of art Michelangelo was the furnishing upholsterer.",
+   "wer": 6.98,
+   "asr_ms": 276.694
+  },
+  {
+   "utt": "1462-170138-0000",
+   "speaker": "1462",
+   "ref": "HE HAD WRITTEN A NUMBER OF BOOKS HIMSELF AMONG THEM A HISTORY OF DANCING A HISTORY OF COSTUME A KEY TO SHAKESPEARE'S SONNETS A STUDY OF THE POETRY OF ERNEST DOWSON ET CETERA",
+   "hyp": "He had written a number of books himself, among them a History of Dancing, a History of Costume, a Key to Shakespeare's Sonnets, A Study of The Poetry of Ernest Dowson, etc.",
+   "wer": 6.06,
+   "asr_ms": 258.886
+  },
+  {
+   "utt": "1462-170138-0001",
+   "speaker": "1462",
+   "ref": "HUGH'S WRITTEN A DELIGHTFUL PART FOR HER AND SHE'S QUITE INEXPRESSIBLE",
+   "hyp": "Hugh's written a delightful part for her, and she's quite inexpressible.",
+   "wer": 0.0,
+   "asr_ms": 98.132
+  },
+  {
+   "utt": "1462-170138-0002",
+   "speaker": "1462",
+   "ref": "I HAPPEN TO HAVE MAC CONNELL'S BOX FOR TONIGHT OR THERE'D BE NO CHANCE OF OUR GETTING PLACES",
+   "hyp": "I happen to have McConnell's box for to night, or there'd be no chance of our getting places.",
+   "wer": 22.22,
+   "asr_ms": 111.279
+  },
+  {
+   "utt": "1462-170138-0003",
+   "speaker": "1462",
+   "ref": "ALEXANDER EXCLAIMED MILDLY",
+   "hyp": "Alexander exclaimed mildly,",
+   "wer": 0.0,
+   "asr_ms": 73.003
+  },
+  {
+   "utt": "1462-170138-0004",
+   "speaker": "1462",
+   "ref": "MYSELF I ALWAYS KNEW SHE HAD IT IN HER",
+   "hyp": "Myself, I always knew she had it in her.",
+   "wer": 0.0,
+   "asr_ms": 75.43
+  },
+  {
+   "utt": "1462-170138-0005",
+   "speaker": "1462",
+   "ref": "DO YOU KNOW ALEXANDER MAINHALL LOOKED WITH PERPLEXITY UP INTO THE TOP OF THE HANSOM AND RUBBED HIS PINK CHEEK WITH HIS GLOVED FINGER DO YOU KNOW I SOMETIMES THINK OF TAKING TO CRITICISM SERIOUSLY MYSELF",
+   "hyp": "Do you know, Alexander? Mainhall looked with perplexity up into the top of the hansom, and rubbed his pink cheek with his gloved finger. Do you know I sometimes think of taking to criticism seriously myself.",
+   "wer": 0.0,
+   "asr_ms": 219.769
+  },
+  {
+   "utt": "1462-170138-0006",
+   "speaker": "1462",
+   "ref": "WHEN THEY ENTERED THE STAGE BOX ON THE LEFT THE FIRST ACT WAS WELL UNDER WAY THE SCENE BEING THE INTERIOR OF A CABIN IN THE SOUTH OF IRELAND",
+   "hyp": "When they entered the stage box on the left, the first act was well under way, the scene being the interior of a cabin in the south of Ireland.",
+   "wer": 0.0,
+   "asr_ms": 150.717
+  },
+  {
+   "utt": "1462-170138-0007",
+   "speaker": "1462",
+   "ref": "AS THEY SAT DOWN A BURST OF APPLAUSE DREW ALEXANDER'S ATTENTION TO THE STAGE",
+   "hyp": "As they sat down, a burst of applause drew Alexander's attention to the stage.",
+   "wer": 0.0,
+   "asr_ms": 109.481
+  },
+  {
+   "utt": "1462-170138-0008",
+   "speaker": "1462",
+   "ref": "OF COURSE HILDA IS IRISH THE BURGOYNES HAVE BEEN STAGE PEOPLE FOR GENERATIONS AND SHE HAS THE IRISH VOICE",
+   "hyp": "Of course Hilda is Irish the Burgoynes have been stage people for generations, and she has the Irish voice.",
+   "wer": 0.0,
+   "asr_ms": 124.038
+  },
+  {
+   "utt": "1462-170138-0009",
+   "speaker": "1462",
+   "ref": "IT'S DELIGHTFUL TO HEAR IT IN A LONDON THEATRE",
+   "hyp": "It's delightful to hear it in a London theatre.",
+   "wer": 0.0,
+   "asr_ms": 77.074
+  },
+  {
+   "utt": "1673-143396-0000",
+   "speaker": "1673",
+   "ref": "A LAUDABLE REGARD FOR THE HONOR OF THE FIRST PROSELYTE HAS COUNTENANCED THE BELIEF THE HOPE THE WISH THAT THE EBIONITES OR AT LEAST THE NAZARENES WERE DISTINGUISHED ONLY BY THEIR OBSTINATE PERSEVERANCE IN THE PRACTICE OF THE MOSAIC RITES",
+   "hyp": "A laudable regard for the honor of the first proselyte has countenanced the belief, the hope, the wish, that the Ebionites, or at least the Nazarenes, were distinguished only by their obstinate perseverance in the practice of the Mosaic rites.",
+   "wer": 0.0,
+   "asr_ms": 274.751
+  },
+  {
+   "utt": "1673-143396-0001",
+   "speaker": "1673",
+   "ref": "THEIR CHURCHES HAVE DISAPPEARED THEIR BOOKS ARE OBLITERATED THEIR OBSCURE FREEDOM MIGHT ALLOW A LATITUDE OF FAITH AND THE SOFTNESS OF THEIR INFANT CREED WOULD BE VARIOUSLY MOULDED BY THE ZEAL OR PRUDENCE OF THREE HUNDRED YEARS",
+   "hyp": "Their churches have disappeared, their books are obliterated, their obscure freedom might allow a latitude of faith, and the softness of their infant creed would be variously moulded by the zeal or prudence of three hundred years.",
+   "wer": 0.0,
+   "asr_ms": 244.474
+  },
+  {
+   "utt": "1673-143396-0002",
+   "speaker": "1673",
+   "ref": "YET THE MOST CHARITABLE CRITICISM MUST REFUSE THESE SECTARIES ANY KNOWLEDGE OF THE PURE AND PROPER DIVINITY OF CHRIST",
+   "hyp": "Yet the most charitable criticism must refuse these sectaries any knowledge of the pure and proper divinity of Christ.",
+   "wer": 0.0,
+   "asr_ms": 140.288
+  },
+  {
+   "utt": "1673-143396-0003",
+   "speaker": "1673",
+   "ref": "HIS PROGRESS FROM INFANCY TO YOUTH AND MANHOOD WAS MARKED BY A REGULAR INCREASE IN STATURE AND WISDOM AND AFTER A PAINFUL AGONY OF MIND AND BODY HE EXPIRED ON THE CROSS",
+   "hyp": "His progress from infancy to youth and manhood was marked by a regular increase in stature and wisdom, and after a painful agony of mind and body, he expired on the cross.",
+   "wer": 0.0,
+   "asr_ms": 187.588
+  },
+  {
+   "utt": "1673-143396-0004",
+   "speaker": "1673",
+   "ref": "HE LIVED AND DIED FOR THE SERVICE OF MANKIND BUT THE LIFE AND DEATH OF SOCRATES HAD LIKEWISE BEEN DEVOTED TO THE CAUSE OF RELIGION AND JUSTICE AND ALTHOUGH THE STOIC OR THE HERO MAY DISDAIN THE HUMBLE VIRTUES OF JESUS THE TEARS WHICH HE SHED OVER HIS FRIEND AND COUNTRY MAY BE ESTEEMED THE PUREST EVIDENCE OF HIS HUMANITY",
+   "hyp": "He lived and died for the service of mankind, but the life and death of Socrates had likewise been devoted to the cause of religion and justice, and although the Stoic, or the hero, may disdain the humble virtues of Jesus, the tears which he shed over his friend and country may be esteemed the purest evidence of his humanity.",
+   "wer": 0.0,
+   "asr_ms": 305.501
+  },
+  {
+   "utt": "1673-143396-0005",
+   "speaker": "1673",
+   "ref": "THE SON OF A VIRGIN GENERATED BY THE INEFFABLE OPERATION OF THE HOLY SPIRIT WAS A CREATURE WITHOUT EXAMPLE OR RESEMBLANCE SUPERIOR IN EVERY ATTRIBUTE OF MIND AND BODY TO THE CHILDREN OF ADAM",
+   "hyp": "The Son of a Virgin, generated by the ineffable operation of the Holy Spirit, was a creature without example or resemblance, superior in every attribute of mind and body to the children of Adam.",
+   "wer": 0.0,
+   "asr_ms": 201.73
+  },
+  {
+   "utt": "1673-143396-0006",
+   "speaker": "1673",
+   "ref": "NOR COULD IT SEEM STRANGE OR INCREDIBLE THAT THE FIRST OF THESE AEONS THE LOGOS OR WORD OF GOD OF THE SAME SUBSTANCE WITH THE FATHER SHOULD DESCEND UPON EARTH TO DELIVER THE HUMAN RACE FROM VICE AND ERROR AND TO CONDUCT THEM IN THE PATHS OF LIFE AND IMMORTALITY",
+   "hyp": "Nor could it seem strange or incredible that the first of these eons, the Logos, or Word of God, of the same substance with the Father, should descend upon earth to deliver the human race from vice and error, and to conduct them in the paths of life and immortality.",
+   "wer": 2.0,
+   "asr_ms": 256.878
+  },
+  {
+   "utt": "1673-143396-0007",
+   "speaker": "1673",
+   "ref": "BUT THE PREVAILING DOCTRINE OF THE ETERNITY AND INHERENT PRAVITY OF MATTER INFECTED THE PRIMITIVE CHURCHES OF THE EAST",
+   "hyp": "But the prevailing doctrine of the eternity and inherent pravity of matter infected the primitive churches of the East.",
+   "wer": 0.0,
+   "asr_ms": 132.111
+  },
+  {
+   "utt": "1673-143396-0008",
+   "speaker": "1673",
+   "ref": "MANY AMONG THE GENTILE PROSELYTES REFUSED TO BELIEVE THAT A CELESTIAL SPIRIT AN UNDIVIDED PORTION OF THE FIRST ESSENCE HAD BEEN PERSONALLY UNITED WITH A MASS OF IMPURE AND CONTAMINATED FLESH AND IN THEIR ZEAL FOR THE DIVINITY THEY PIOUSLY ABJURED THE HUMANITY OF CHRIST",
+   "hyp": "Many among the Gentile proselytes refused to believe that a celestial spirit, an undivided portion of the first essence, had been personally united with a mass of impure and contaminated flesh, and in their zeal for the divinity, they piously abjured the humanity of Christ.",
+   "wer": 0.0,
+   "asr_ms": 273.798
+  },
+  {
+   "utt": "1673-143396-0009",
+   "speaker": "1673",
+   "ref": "HE FIRST APPEARED ON THE BANKS OF THE JORDAN IN THE FORM OF PERFECT MANHOOD BUT IT WAS A FORM ONLY AND NOT A SUBSTANCE A HUMAN FIGURE CREATED BY THE HAND OF OMNIPOTENCE TO IMITATE THE FACULTIES AND ACTIONS OF A MAN AND TO IMPOSE A PERPETUAL ILLUSION ON THE SENSES OF HIS FRIENDS AND ENEMIES",
+   "hyp": "He first appeared on the banks of the Jordan in the form of perfect manhood. But it was a form only, and not a substance, a human figure created by the hand of omnipotence to imitate the faculties and actions of a man, and to impose a perpetual illusion on the senses of his friends and enemies.",
+   "wer": 0.0,
+   "asr_ms": 263.54
+  },
+  {
+   "utt": "1988-147956-0000",
+   "speaker": "1988",
+   "ref": "FUCHS BROUGHT UP A SACK OF POTATOES AND A PIECE OF CURED PORK FROM THE CELLAR AND GRANDMOTHER PACKED SOME LOAVES OF SATURDAY'S BREAD A JAR OF BUTTER AND SEVERAL PUMPKIN PIES IN THE STRAW OF THE WAGON BOX",
+   "hyp": "Fuchs brought up a sack of potatoes and a piece of cured pork from the cellar, and grandmother packed some loaves of Saturday's bread, a jar of butter, and several pumpkin pies in the straw of the wagon box.",
+   "wer": 0.0,
+   "asr_ms": 243.143
+  },
+  {
+   "utt": "1988-147956-0001",
+   "speaker": "1988",
+   "ref": "OCCASIONALLY ONE OF THE HORSES WOULD TEAR OFF WITH HIS TEETH A PLANT FULL OF BLOSSOMS AND WALK ALONG MUNCHING IT THE FLOWERS NODDING IN TIME TO HIS BITES AS HE ATE DOWN TOWARD THEM",
+   "hyp": "Occasionally one of the horses would tear off, with his teeth, a plant full of blossoms, and walk along munching it, the flowers nodding in time to his bites as he ate down toward them.",
+   "wer": 0.0,
+   "asr_ms": 222.052
+  },
+  {
+   "utt": "1988-147956-0002",
+   "speaker": "1988",
+   "ref": "IT'S NO BETTER THAN A BADGER HOLE NO PROPER DUGOUT AT ALL",
+   "hyp": "It's no better than a badger hole. No proper dugout at all.",
+   "wer": 0.0,
+   "asr_ms": 98.012
+  },
+  {
+   "utt": "1988-147956-0003",
+   "speaker": "1988",
+   "ref": "NOW WHY IS THAT OTTO",
+   "hyp": "Now, why is that, Otto?",
+   "wer": 0.0,
+   "asr_ms": 71.906
+  },
+  {
+   "utt": "1988-147956-0004",
+   "speaker": "1988",
+   "ref": "PRESENTLY AGAINST ONE OF THOSE BANKS I SAW A SORT OF SHED THATCHED WITH THE SAME WINE COLORED GRASS THAT GREW EVERYWHERE",
+   "hyp": "Presently, against one of those banks, I saw a sort of shed, thatched with the same wine coloured grass that grew everywhere.",
+   "wer": 4.55,
+   "asr_ms": 157.429
+  },
+  {
+   "utt": "1988-147956-0005",
+   "speaker": "1988",
+   "ref": "VERY GLAD VERY GLAD SHE EJACULATED",
+   "hyp": "Very glad, very glad she ejaculated.",
+   "wer": 0.0,
+   "asr_ms": 85.67
+  },
+  {
+   "utt": "1988-147956-0006",
+   "speaker": "1988",
+   "ref": "YOU'LL GET FIXED UP COMFORTABLE AFTER WHILE MISSUS SHIMERDA MAKE GOOD HOUSE",
+   "hyp": "Go'll get fixed up comfortable after a while, misses Schmerda. Make good house.",
+   "wer": 33.33,
+   "asr_ms": 116.706
+  },
+  {
+   "utt": "1988-147956-0007",
+   "speaker": "1988",
+   "ref": "MY GRANDMOTHER ALWAYS SPOKE IN A VERY LOUD TONE TO FOREIGNERS AS IF THEY WERE DEAF",
+   "hyp": "My grandmother always spoke in a very loud tone to foreigners, as if they were deaf.",
+   "wer": 0.0,
+   "asr_ms": 119.968
+  },
+  {
+   "utt": "1988-147956-0008",
+   "speaker": "1988",
+   "ref": "SHE MADE MISSUS SHIMERDA UNDERSTAND THE FRIENDLY INTENTION OF OUR VISIT AND THE BOHEMIAN WOMAN HANDLED THE LOAVES OF BREAD AND EVEN SMELLED THEM AND EXAMINED THE PIES WITH LIVELY CURIOSITY EXCLAIMING MUCH GOOD MUCH THANK",
+   "hyp": "She made misses Schemirda understand the friendly intention of our visit, and the Bohemian woman handled the loaves of bread, and even smelled them, and examined the pies with lively curiosity, exclaiming Much good much thank",
+   "wer": 5.56,
+   "asr_ms": 231.129
+  },
+  {
+   "utt": "1988-147956-0009",
+   "speaker": "1988",
+   "ref": "THE FAMILY HAD BEEN LIVING ON CORNCAKES AND SORGHUM MOLASSES FOR THREE DAYS",
+   "hyp": "The family had been living on corn cakes and sorghum molasses for three days.",
+   "wer": 15.38,
+   "asr_ms": 108.913
+  },
+  {
+   "utt": "2035-147960-0000",
+   "speaker": "2035",
+   "ref": "SHE WAS FOUR YEARS OLDER THAN I TO BE SURE AND HAD SEEN MORE OF THE WORLD BUT I WAS A BOY AND SHE WAS A GIRL AND I RESENTED HER PROTECTING MANNER",
+   "hyp": "She was four years older than I, to be sure, and had seen more of the world. But I was a boy and she was a girl, and I resented her protecting manner.",
+   "wer": 0.0,
+   "asr_ms": 158.962
+  },
+  {
+   "utt": "2035-147960-0001",
+   "speaker": "2035",
+   "ref": "THIS CHANGE CAME ABOUT FROM AN ADVENTURE WE HAD TOGETHER",
+   "hyp": "This change came about from an adventure we had together.",
+   "wer": 0.0,
+   "asr_ms": 90.21
+  },
+  {
+   "utt": "2035-147960-0002",
+   "speaker": "2035",
+   "ref": "ONE DAY WHEN I RODE OVER TO THE SHIMERDAS I FOUND ANTONIA STARTING OFF ON FOOT FOR RUSSIAN PETER'S HOUSE TO BORROW A SPADE AMBROSCH NEEDED",
+   "hyp": "One day, when I rode over to the Shemarz, I found Antonia starting off on foot for Russian Peter's house to borrow a spade Ambrosh needed.",
+   "wer": 7.69,
+   "asr_ms": 158.547
+  },
+  {
+   "utt": "2035-147960-0003",
+   "speaker": "2035",
+   "ref": "THERE HAD BEEN ANOTHER BLACK FROST THE NIGHT BEFORE AND THE AIR WAS CLEAR AND HEADY AS WINE",
+   "hyp": "There had been another black frost the night before and the air was clear and heady as wine.",
+   "wer": 0.0,
+   "asr_ms": 119.104
+  },
+  {
+   "utt": "2035-147960-0004",
+   "speaker": "2035",
+   "ref": "IT WAS ON ONE OF THESE GRAVEL BEDS THAT I MET MY ADVENTURE",
+   "hyp": "It was on one of these gravel beds that I met my adventure.",
+   "wer": 0.0,
+   "asr_ms": 92.923
+  },
+  {
+   "utt": "2035-147960-0005",
+   "speaker": "2035",
+   "ref": "I WHIRLED ROUND AND THERE ON ONE OF THOSE DRY GRAVEL BEDS WAS THE BIGGEST SNAKE I HAD EVER SEEN",
+   "hyp": "I whirled round and there, on one of those dry gravel beds, was the biggest snake I had ever seen.",
+   "wer": 0.0,
+   "asr_ms": 126.623
+  },
+  {
+   "utt": "2035-147960-0006",
+   "speaker": "2035",
+   "ref": "I KNOW I AM JUST AWFUL JIM I WAS SO SCARED",
+   "hyp": "I know, I am just awful, Jim, I was so scared.",
+   "wer": 0.0,
+   "asr_ms": 88.56
+  },
+  {
+   "utt": "2035-147960-0007",
+   "speaker": "2035",
+   "ref": "I NEVER KNOW YOU WAS SO BRAVE JIM SHE WENT ON COMFORTINGLY",
+   "hyp": "I never knew you were so brave Jim she went on comfortingly",
+   "wer": 16.67,
+   "asr_ms": 100.157
+  },
+  {
+   "utt": "2035-147960-0008",
+   "speaker": "2035",
+   "ref": "A FAINT FETID SMELL CAME FROM HIM AND A THREAD OF GREEN LIQUID OOZED FROM HIS CRUSHED HEAD",
+   "hyp": "A faint fetid smell came from him, and a thread of green liquid oozed from his crushed head.",
+   "wer": 0.0,
+   "asr_ms": 122.69
+  },
+  {
+   "utt": "2035-147960-0009",
+   "speaker": "2035",
+   "ref": "LOOK TONY THAT'S HIS POISON I SAID",
+   "hyp": "Look Tony that's his poison I said",
+   "wer": 0.0,
+   "asr_ms": 84.642
+  },
+  {
+   "utt": "5338-24615-0000",
+   "speaker": "5338",
+   "ref": "IT WAS ABOUT NOON WHEN CAPTAIN WAVERLEY ENTERED THE STRAGGLING VILLAGE OR RATHER HAMLET OF TULLY VEOLAN CLOSE TO WHICH WAS SITUATED THE MANSION OF THE PROPRIETOR",
+   "hyp": "It was about noon when Captain Waverley entered the straggling village, or rather hamlet, of Tulliveulon, close to which was situated the mansion of the proprietor.",
+   "wer": 7.41,
+   "asr_ms": 280.958
+  },
+  {
+   "utt": "5338-24615-0001",
+   "speaker": "5338",
+   "ref": "THE HOUSES SEEMED MISERABLE IN THE EXTREME ESPECIALLY TO AN EYE ACCUSTOMED TO THE SMILING NEATNESS OF ENGLISH COTTAGES",
+   "hyp": "The houses seemed miserable in the extreme, especially to an eye accustomed to the smiling neatness of English cottages.",
+   "wer": 0.0,
+   "asr_ms": 135.691
+  },
+  {
+   "utt": "5338-24615-0002",
+   "speaker": "5338",
+   "ref": "OCCASIONALLY INDEED WHEN SUCH A CONSUMMATION SEEMED INEVITABLE A WATCHFUL OLD GRANDAM WITH HER CLOSE CAP DISTAFF AND SPINDLE RUSHED LIKE A SIBYL IN FRENZY OUT OF ONE OF THESE MISERABLE CELLS DASHED INTO THE MIDDLE OF THE PATH AND SNATCHING UP HER OWN CHARGE FROM AMONG THE SUNBURNT LOITERERS SALUTED HIM WITH A SOUND CUFF AND TRANSPORTED HIM BACK TO HIS DUNGEON THE LITTLE WHITE HEADED VARLET SCREAMING ALL THE WHILE FROM THE VERY TOP OF HIS LUNGS A SHRILLY TREBLE TO THE GROWLING REMONSTRANCES OF THE ENRAGED MATRON",
+   "hyp": "Occasionally, indeed, when such a consummation seemed inevitable, a watchful old grandam with her close cap, distaff, and spindle, rushed like a Sibyl in frenzy out of one of these miserable cells, dashed into the middle of the path, and snatching up her own charge from among the sunburnt loiterers, saluted him with a sound cuff, and transported him back to his dungeon, the little white headed varlet screaming all the while from the very top of his lungs, a shrilly treble to the growling remonstrances of the enraged matron.",
+   "wer": 0.0,
+   "asr_ms": 558.204
+  },
+  {
+   "utt": "5338-24615-0003",
+   "speaker": "5338",
+   "ref": "THE EVIL AND REMEDY SUCH AS IT IS STILL EXIST BUT THIS IS REMOTE FROM OUR PRESENT PURPOSE AND IS ONLY THROWN OUT FOR CONSIDERATION OF THE COLLECTORS UNDER MISTER DENT'S DOG BILL",
+   "hyp": "The evil and remedy such as it is, still exist. But this is remote from our present purpose, and is only thrown out for consideration of the collectors under mister Dent's dog bill.",
+   "wer": 0.0,
+   "asr_ms": 2189.445
+  },
+  {
+   "utt": "5338-24615-0004",
+   "speaker": "5338",
+   "ref": "YET THE PHYSIOGNOMY OF THE PEOPLE WHEN MORE CLOSELY EXAMINED WAS FAR FROM EXHIBITING THE INDIFFERENCE OF STUPIDITY THEIR FEATURES WERE ROUGH BUT REMARKABLY INTELLIGENT GRAVE BUT THE VERY REVERSE OF STUPID AND FROM AMONG THE YOUNG WOMEN AN ARTIST MIGHT HAVE CHOSEN MORE THAN ONE MODEL WHOSE FEATURES AND FORM RESEMBLED THOSE OF MINERVA",
+   "hyp": "Yet the physiognomy of the people, when more closely examined, was far from exhibiting the indifference of stupidity. Their features were rough, but remarkably intelligent, grave, but the very reverse of stupid, and from among the young women an artist might have chosen more than one model whose features and form resembled those of Minerva.",
+   "wer": 0.0,
+   "asr_ms": 352.406
+  },
+  {
+   "utt": "5338-24615-0005",
+   "speaker": "5338",
+   "ref": "THIS AVENUE WAS STRAIGHT AND OF MODERATE LENGTH RUNNING BETWEEN A DOUBLE ROW OF VERY ANCIENT HORSE CHESTNUTS PLANTED ALTERNATELY WITH SYCAMORES WHICH ROSE TO SUCH HUGE HEIGHT AND NOURISHED SO LUXURIANTLY THAT THEIR BOUGHS COMPLETELY OVER ARCHED THE BROAD ROAD BENEATH",
+   "hyp": "This avenue was straight and of moderate length, running between a double row of very ancient horse chestnuts, planted alternately with sycamores, which rose to such huge heights, and nourished so luxuriantly that their boughs completely overarched the broad road beneath.",
+   "wer": 7.14,
+   "asr_ms": 274.524
+  },
+  {
+   "utt": "5338-24615-0006",
+   "speaker": "5338",
+   "ref": "IT WAS ONE OF THOSE EFFECTS WHICH A PAINTER LOVES TO REPRESENT AND MINGLED WELL WITH THE STRUGGLING LIGHT WHICH FOUND ITS WAY BETWEEN THE BOUGHS OF THE SHADY ARCH THAT VAULTED THE BROAD GREEN ALLEY",
+   "hyp": "It was one of those effects which a painter loves to represent, and mingled well with the struggling light which found its way between the bows of the shady arc that vaulted the broad green alley.",
+   "wer": 5.56,
+   "asr_ms": 189.705
+  },
+  {
+   "utt": "5338-24615-0007",
+   "speaker": "5338",
+   "ref": "THE HOUSE WHICH SEEMED TO CONSIST OF TWO OR THREE HIGH NARROW AND STEEP ROOFED BUILDINGS PROJECTING FROM EACH OTHER AT RIGHT ANGLES FORMED ONE SIDE OF THE INCLOSURE",
+   "hyp": "The house, which seemed to consist of two or three high, narrow, and steep roofed buildings, projecting from each other at right angles, formed one side of the enclosure.",
+   "wer": 3.45,
+   "asr_ms": 168.864
+  },
+  {
+   "utt": "5338-24615-0008",
+   "speaker": "5338",
+   "ref": "IT HAD BEEN BUILT AT A PERIOD WHEN CASTLES WERE NO LONGER NECESSARY AND WHEN THE SCOTTISH ARCHITECTS HAD NOT YET ACQUIRED THE ART OF DESIGNING A DOMESTIC RESIDENCE",
+   "hyp": "It had been built at a period when castles were no longer necessary, and when the Scottish architects had not yet acquired the art of designing a domestic residence.",
+   "wer": 0.0,
+   "asr_ms": 162.496
+  },
+  {
+   "utt": "5338-24615-0009",
+   "speaker": "5338",
+   "ref": "NEITHER DID THE FRONT INDICATE ABSOLUTE SECURITY FROM DANGER",
+   "hyp": "Neither did the front indicate absolute security from danger.",
+   "wer": 0.0,
+   "asr_ms": 94.677
+  },
+  {
+   "utt": "6241-61943-0000",
+   "speaker": "6241",
+   "ref": "ON THE SECOND OF THE MONTH AT TWO IN THE MORNING OUR PRECIOUS CARGO OF LUGGAGE WAS TAKEN ON BOARD THE GOOD SHIP VALKYRIE",
+   "hyp": "On the second of the month, at two in the morning, our precious cargo of luggage was taken on board the good ship Valkyrie,",
+   "wer": 0.0,
+   "asr_ms": 134.422
+  },
+  {
+   "utt": "6241-61943-0001",
+   "speaker": "6241",
+   "ref": "BUT IN THE CAUSE OF SCIENCE MEN ARE EXPECTED TO SUFFER",
+   "hyp": "But in the cause of science men are expected to suffer.",
+   "wer": 0.0,
+   "asr_ms": 86.697
+  },
+  {
+   "utt": "6241-61943-0002",
+   "speaker": "6241",
+   "ref": "WELL AND HAVE WE A FAIR WIND",
+   "hyp": "Well, and have we a fair wind?",
+   "wer": 0.0,
+   "asr_ms": 80.587
+  },
+  {
+   "utt": "6241-61943-0003",
+   "speaker": "6241",
+   "ref": "MY UNCLE WAS DELIGHTED FOR MYSELF MOODY AND DISSATISFIED I APPEARED ALMOST TO EXPECT A GLIMPSE OF THE GHOST OF HAMLET",
+   "hyp": "My uncle was delighted for myself, moody and dissatisfied, I appeared almost to expect a glimpse of the ghost of Hamlet.",
+   "wer": 0.0,
+   "asr_ms": 147.088
+  },
+  {
+   "utt": "6241-61943-0004",
+   "speaker": "6241",
+   "ref": "BUT NO GHOST OR ANYTHING ELSE APPEARED UPON THE ANCIENT WALLS",
+   "hyp": "But no ghost or anything else appeared upon the ancient walls.",
+   "wer": 0.0,
+   "asr_ms": 92.636
+  },
+  {
+   "utt": "6241-61943-0005",
+   "speaker": "6241",
+   "ref": "THE FACT IS THE CASTLE IS MUCH LATER THAN THE TIME OF THE HEROIC PRINCE OF DENMARK",
+   "hyp": "The fact is, the castle is much later than the time of the heroic Prince of Denmark.",
+   "wer": 0.0,
+   "asr_ms": 106.784
+  },
+  {
+   "utt": "6241-61943-0006",
+   "speaker": "6241",
+   "ref": "NO MISTER HARDWIGG SAID THE CAPTAIN NO FEAR OF THAT",
+   "hyp": "No, mister Hardwick, said the captain, no fear of that.",
+   "wer": 10.0,
+   "asr_ms": 98.265
+  },
+  {
+   "utt": "6241-61943-0007",
+   "speaker": "6241",
+   "ref": "AT ALL EVENTS WE SHALL GET THERE SOME DAY",
+   "hyp": "At all events we shall get there some day.",
+   "wer": 0.0,
+   "asr_ms": 80.575
+  },
+  {
+   "utt": "6241-61943-0008",
+   "speaker": "6241",
+   "ref": "ON THE ELEVENTH DAY WE SIGHTED CAPE PORTLAND OVER WHICH TOWERED MOUNT MYRDALS YOKUL WHICH THE WEATHER BEING CLEAR WE MADE OUT VERY READILY",
+   "hyp": "On the eleventh day we sighted Cape Portland, over which towered Mount Midril's Yokel, which, the weather being clear, we made out very readily.",
+   "wer": 8.33,
+   "asr_ms": 155.076
+  },
+  {
+   "utt": "6241-61943-0009",
+   "speaker": "6241",
+   "ref": "THE VALKYRIE KEPT OFF THE COAST STEERING TO THE WESTWARD",
+   "hyp": "The Valkyrie kept off the coast, steering to the westward.",
+   "wer": 0.0,
+   "asr_ms": 92.331
+  },
+  {
+   "utt": "8842-302196-0000",
+   "speaker": "8842",
+   "ref": "HE TRANSLATED AT AN EARLY AGE CHIEFLY BETWEEN EIGHTEEN FORTY FIVE AND EIGHTEEN FORTY NINE A GREAT NUMBER OF POEMS BY THE ITALIANS CONTEMPORARY WITH DANTE OR PRECEDING HIM AND AMONG OTHER THINGS HE MADE A VERSION OF THE WHOLE VITA NUOVA PROSE AND VERSE",
+   "hyp": "He translated at an early age, chiefly between eighteen forty five and eighteen forty nine, a great number of poems by the Italians contemporary with Dante or preceding him, and, among other things, he made a version of the whole Vita Nuova, prose and verse.",
+   "wer": 0.0,
+   "asr_ms": 240.414
+  },
+  {
+   "utt": "8842-302196-0001",
+   "speaker": "8842",
+   "ref": "THIS BOOK IN ITS ORIGINAL FORM WAS RECEIVED WITH FAVOUR AND SETTLED THE CLAIM OF ROSSETTI TO RANK AS A POETIC TRANSLATOR OR INDEED AS A POET IN HIS OWN RIGHT",
+   "hyp": "This book, in its original form, was received with favour, and settled the claim of Rossetti to rank as a poetic translator, or indeed, as a poet in his own right.",
+   "wer": 0.0,
+   "asr_ms": 164.292
+  },
+  {
+   "utt": "8842-302196-0002",
+   "speaker": "8842",
+   "ref": "THE LIFE BLOOD OF RHYTHMICAL TRANSLATION IS THIS COMMANDMENT THAT A GOOD POEM SHALL NOT BE TURNED INTO A BAD ONE",
+   "hyp": "The lifeblood of rhythmical translation is this commandment that a good poem shall not be turned into a bad one.",
+   "wer": 9.52,
+   "asr_ms": 134.745
+  },
+  {
+   "utt": "8842-302196-0003",
+   "speaker": "8842",
+   "ref": "THE ONLY TRUE MOTIVE FOR PUTTING POETRY INTO A FRESH LANGUAGE MUST BE TO ENDOW A FRESH NATION AS FAR AS POSSIBLE WITH ONE MORE POSSESSION OF BEAUTY",
+   "hyp": "The only true motive for putting poetry into a fresh language must be to endow a fresh nation as far as possible with one more possession of beauty.",
+   "wer": 0.0,
+   "asr_ms": 153.557
+  },
+  {
+   "utt": "8842-302196-0004",
+   "speaker": "8842",
+   "ref": "POETRY NOT BEING AN EXACT SCIENCE LITERALITY OF RENDERING IS ALTOGETHER SECONDARY TO THIS CHIEF LAW",
+   "hyp": "Poetry not being an exact science, literality of rendering is altogether secondary to this chief law,",
+   "wer": 0.0,
+   "asr_ms": 120.218
+  },
+  {
+   "utt": "8842-302196-0005",
+   "speaker": "8842",
+   "ref": "OFTEN WOULD HE AVAIL HIMSELF OF ANY SPECIAL GRACE OF HIS OWN IDIOM AND EPOCH IF ONLY HIS WILL BELONGED TO HIM OFTEN WOULD SOME CADENCE SERVE HIM BUT FOR HIS AUTHOR'S STRUCTURE SOME STRUCTURE BUT FOR HIS AUTHOR'S CADENCE OFTEN THE BEAUTIFUL TURN OF A STANZA MUST BE WEAKENED TO ADOPT SOME RHYME WHICH WILL TALLY AND HE SEES THE POET REVELLING IN ABUNDANCE OF LANGUAGE WHERE HIMSELF IS SCANTILY SUPPLIED",
+   "hyp": "Often would he avail himself of any special grace of his own idiom and epoch, if only his will belonged to him. Often would some cadence serve him, but for his author's structure, some structure but for his author's cadence. Often the beautiful turn of a stanza must be weakened to adopt some rhyme which will tally, and he sees the poet revelling in abundance of language where himself is scantily supplied.",
+   "wer": 0.0,
+   "asr_ms": 369.869
+  },
+  {
+   "utt": "8842-302196-0006",
+   "speaker": "8842",
+   "ref": "AND IF YOU HAVE TIME IT WOULD BE A GREAT SERVICE TO TRANSLATE THE ANALYSES OF THE POEMS WHICH I OMITTED",
+   "hyp": "and, if you have time, it would be a great service to translate the analyses of the poem which I omitted,",
+   "wer": 4.76,
+   "asr_ms": 115.631
+  },
+  {
+   "utt": "8842-302196-0007",
+   "speaker": "8842",
+   "ref": "ON JANUARY TWENTY FIFTH HE WROTE MANY AND MANY THANKS FOR A MOST ESSENTIAL SERVICE MOST THOROUGHLY PERFORMED",
+   "hyp": "On january twenty fifth, he wrote, Many and many thanks for a most essential service most thoroughly performed,",
+   "wer": 0.0,
+   "asr_ms": 127.147
+  },
+  {
+   "utt": "8842-302196-0008",
+   "speaker": "8842",
+   "ref": "MY NOTES WHICH YOU HAVE TAKEN THE TROUBLE OF REVISING ARE OF COURSE QUITE PALTRY AND USELESS",
+   "hyp": "My notes, which you have taken the trouble of revising, are, of course, quite paltry and useless.",
+   "wer": 0.0,
+   "asr_ms": 117.878
+  },
+  {
+   "utt": "8842-302196-0009",
+   "speaker": "8842",
+   "ref": "IT IS THEREFORE AND ON ALL ACCOUNTS UNNECESSARY TO SAY MUCH MORE OF THE WORK HERE THAN IT SAYS FOR ITSELF",
+   "hyp": "It is therefore, and on all accounts, unnecessary to say much more of the work here than it says for itself.",
+   "wer": 0.0,
+   "asr_ms": 128.61
+  }
+ ]
+}

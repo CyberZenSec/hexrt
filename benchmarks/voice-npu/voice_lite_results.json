@@ -1,0 +1,65 @@
+{
+ "engine": "voice-lite Parakeet TDT 0.6B INT8 (sherpa-onnx)",
+ "backend": "cpu (stock omarchy voice-lite)",
+ "rows": [
+  {
+   "id": "1272-128104-0000",
+   "wer": 0.0,
+   "srv_ms": 216.91,
+   "wall_ms": 219.00300000000001,
+   "text": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+  },
+  {
+   "id": "1272-128104-0001",
+   "wer": 0.0,
+   "srv_ms": 182.65,
+   "wall_ms": 184.674,
+   "text": "Nor is mister Quilter's manner less interesting than his matter."
+  },
+  {
+   "id": "1272-128104-0002",
+   "wer": 0.0,
+   "srv_ms": 404.42,
+   "wall_ms": 406.651,
+   "text": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+  },
+  {
+   "id": "1272-128104-0003",
+   "wer": 0.0,
+   "srv_ms": 324.37,
+   "wall_ms": 326.369,
+   "text": "He has grave doubts whether Sir Frederick Leighton's work is really Greek, after all, and can discover in it but little of Rocky Ithaca."
+  },
+  {
+   "id": "1272-128104-0004",
+   "wer": 0.08823529411764706,
+   "srv_ms": 988.19,
+   "wall_ms": 990.81,
+   "text": "Linell's pictures are a sort of Up Guards and Adam paintings, and Mason's exquisite idols are as national as a jingo poem. Mr Burkett Foster's landscapes smile at one much in the same way that mister Carker used to flash his teeth. And mister John Collier gives his sitter a cheerful slap on the back, before he says, like a shampooer in a Turkish bath Next man"
+  },
+  {
+   "id": "1272-128104-0005",
+   "wer": 0.0,
+   "srv_ms": 303.79,
+   "wall_ms": 305.897,
+   "text": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression."
+  },
+  {
+   "id": "1272-128104-0006",
+   "wer": 0.16666666666666666,
+   "srv_ms": 229.6,
+   "wall_ms": 232.49900000000002,
+   "text": "On the general principles of art, Mr. Cryter writes with equal lucidity."
+  },
+  {
+   "id": "1272-128104-0007",
+   "wer": 0.0,
+   "srv_ms": 303.94,
+   "wall_ms": 308.09700000000004,
+   "text": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more fact."
+  }
+ ],
+ "mean_srv_ms": 369.23375,
+ "mean_wall_ms": 371.75,
+ "wer": 0.04
+}

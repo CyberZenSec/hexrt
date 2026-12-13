@@ -1,0 +1,9 @@
+[Unit]
+Description=Hex Sentinel Nightly Model-Router Teacher Distillation & Student Retrain
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Work/hexrt/.venv/bin/python %h/Work/hexrt/tools/hex-sentinel.py teacher nightly --count 6 --limit 25
+Nice=15
+IOSchedulingClass=idle

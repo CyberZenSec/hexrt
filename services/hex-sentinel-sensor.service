@@ -1,0 +1,18 @@
+[Unit]
+Description=Hexagon Sentinel Least-Privilege CO-RE eBPF & Live DNS Telemetry Sensor
+After=systemd-resolved.service hex-sentinel-nft.service
+Wants=systemd-resolved.service hex-sentinel-nft.service
+
+[Service]
+Type=simple
+ExecStart=/opt/hexrt/build/hex-ebpf-sensor --bpf /opt/hexrt/build/hex_sentinel_lsm.bpf.o --sock /run/hex-sentinel/events.sock --uid 1000
+Restart=on-failure
+RestartSec=3
+Nice=5
+# Minimal privilege surface: read-only broadcast telemetry over /run/hex-sentinel/events.sock
+# PrivateTmp must stay disabled so inotify monitors real host /tmp drops (not an empty mount ns).
+ProtectHome=read-only
+PrivateTmp=no
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,152 @@
+[
+  {
+    "label": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin (HTP v73)",
+    "model": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+    "backend": "htp-v73",
+    "wer_pct": 2.0,
+    "errs": 4,
+    "words": 200,
+    "load_ms": 208.46,
+    "mel_ms": 47.66,
+    "encode_ms": 990.99,
+    "decode_ms": 129.45,
+    "predict_ms": 138.5,
+    "core_total_ms": 1306.6,
+    "mean_ms": 163.33,
+    "rtf": 0.0151,
+    "wall_ms": 2027.56,
+    "rows": [
+      {
+        "id": "1272-128104-0000",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 17,
+        "hyp": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+      },
+      {
+        "id": "1272-128104-0001",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 10,
+        "hyp": "Nor is mister Quilter's manner less interesting than his matter."
+      },
+      {
+        "id": "1272-128104-0002",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 32,
+        "hyp": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+      },
+      {
+        "id": "1272-128104-0003",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 24,
+        "hyp": "He has grave doubts whether Sir Frederick Leighton's work is really Greek after all, and can discover in it but little of Rocky Ithaca."
+      },
+      {
+        "id": "1272-128104-0004",
+        "wer_pct": 5.88,
+        "e": 4,
+        "n": 68,
+        "hyp": "Linnell's pictures are a sort of up guards and Adam paintings, and Mason's exquisite idylles are as national as a jingo poem. mister Burkett Foster's landscapes smile at one much in the same way that mister Carker used to flash his teeth and mister John Collier gives his sitter a cheerful slap on the back before he says, like a shampooer in a Turkish bath Next man"
+      },
+      {
+        "id": "1272-128104-0005",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 18,
+        "hyp": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression."
+      },
+      {
+        "id": "1272-128104-0006",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 12,
+        "hyp": "On the general principles of art, mister Quilter writes with equal lucidity."
+      },
+      {
+        "id": "1272-128104-0007",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 19,
+        "hyp": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more fact."
+      }
+    ]
+  },
+  {
+    "label": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin (CPU 8t)",
+    "model": "ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+    "backend": "cpu",
+    "wer_pct": 2.0,
+    "errs": 4,
+    "words": 200,
+    "load_ms": 272.95,
+    "mel_ms": 29.28,
+    "encode_ms": 2245.76,
+    "decode_ms": 297.85,
+    "predict_ms": 348.31,
+    "core_total_ms": 2921.2,
+    "mean_ms": 365.15,
+    "rtf": 0.0338,
+    "wall_ms": 3337.0,
+    "rows": [
+      {
+        "id": "1272-128104-0000",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 17,
+        "hyp": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+      },
+      {
+        "id": "1272-128104-0001",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 10,
+        "hyp": "Nor is mister Quilter's manner less interesting than his matter."
+      },
+      {
+        "id": "1272-128104-0002",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 32,
+        "hyp": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind."
+      },
+      {
+        "id": "1272-128104-0003",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 24,
+        "hyp": "He has grave doubts whether Sir Frederick Leighton's work is really Greek after all, and can discover in it but little of Rocky Ithaca."
+      },
+      {
+        "id": "1272-128104-0004",
+        "wer_pct": 5.88,
+        "e": 4,
+        "n": 68,
+        "hyp": "Linnell's pictures are a sort of up guards and atom paintings, and Mason's exquisite idylles are as national as a jingo poem. mister Burkett Foster's landscapes smile at one much in the same way that mister Carker used to flash his teeth and mister John Collier gives his sitter a cheerful slap on the back before he says, like a shampooer in a Turkish bath Next man"
+      },
+      {
+        "id": "1272-128104-0005",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 18,
+        "hyp": "It is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression."
+      },
+      {
+        "id": "1272-128104-0006",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 12,
+        "hyp": "On the general principles of art, mister Quilter writes with equal lucidity."
+      },
+      {
+        "id": "1272-128104-0007",
+        "wer_pct": 0.0,
+        "e": 0,
+        "n": 19,
+        "hyp": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more fact."
+      }
+    ]
+  }
+]

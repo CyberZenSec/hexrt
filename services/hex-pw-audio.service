@@ -1,0 +1,14 @@
+[Unit]
+Description=Hexagon HTP v73 Always-On PipeWire Neural Voice Isolation Daemon
+After=pipewire.service pipewire-pulse.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=%h/Work/hexrt/.venv/bin/python %h/Work/hexrt/tools/hex-pw-audio.py --mode pipewire --perf power_saver
+Restart=on-failure
+RestartSec=3
+Nice=-5
+
+[Install]
+WantedBy=default.target

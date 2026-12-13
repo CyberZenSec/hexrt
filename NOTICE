@@ -1,0 +1,9 @@
+hexrt — Qualcomm Hexagon NPU runtime, tooling, and always-on AI applications
+Copyright 2026 CyberZenSec
+
+This product includes software developed as part of the hexrt project.
+
+This product may reference, but does not redistribute, Qualcomm software
+development kits and libraries, including the Qualcomm AI Runtime (QAIRT/QNN)
+and libcdsprpc. Those components are subject to Qualcomm's own terms and
+must be obtained by the user from Qualcomm. See THIRD_PARTY_NOTICES.md.

@@ -1,0 +1,14 @@
+[Unit]
+Description=Hexagon HTP v73 Warm Parakeet TDT 0.6B v3 ASR Server (/v1/audio/transcriptions)
+After=network.target
+
+[Service]
+Type=simple
+Environment=HEX_ASR_MODEL=%h/Work/hexrt/models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+Environment=HTP_THREADS=4
+ExecStart=%h/Work/hexrt/build/hex-asr-daemon --serve --host 127.0.0.1 --port 8089
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

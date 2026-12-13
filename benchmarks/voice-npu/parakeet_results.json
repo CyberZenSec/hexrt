@@ -1,0 +1,66 @@
+[
+  {
+    "wav": "1272-128104-0000.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 404.747284,
+    "audio_seconds": 5.855,
+    "raw": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+    "text": "mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel"
+  },
+  {
+    "wav": "1272-128104-0001.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 223.797805,
+    "audio_seconds": 4.815,
+    "raw": "nor is mister Quilter's manner less interesting than his matter.",
+    "text": "nor is mister Quilter's manner less interesting than his matter"
+  },
+  {
+    "wav": "1272-128104-0002.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 1120.731374,
+    "audio_seconds": 12.485,
+    "raw": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind.",
+    "text": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similes drawn from eating and its results occur most readily to the mind"
+  },
+  {
+    "wav": "1272-128104-0003.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 452.355106,
+    "audio_seconds": 9.9,
+    "raw": "he has grave doubts whether Sir Frederick Leighton's work is really Greek after all, and can discover in it but little of Rocky Ithaca.",
+    "text": "he has grave doubts whether Sir Frederick Leighton's work is really Greek after all, and can discover in it, but little of Rocky Ithaca"
+  },
+  {
+    "wav": "1272-128104-0004.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 1545.186593,
+    "audio_seconds": 29.4,
+    "raw": "Linell's pictures are a sort of up guards and adam paintings, and Mason's exquisite idylls are as national as a jingo poem. mister Burkett Foster's landscapes smile at one much in the same way that Mr Carker used to flash his teeth. And mister John Collier gives his sitter a cheerful slap on the back before he says, like a shampooer in a Turkish bath, next man.",
+    "text": "Linell's pictures are a sort of up guards and adam paintings, and Mason's exquisite idylls are as national as a jingo poem. mister Burkett Foster's landscapes smile at one much in the same way that Mr Carker used to flash his teeth. and mister John Collier gives his sitter a cheerful slap on the back before he says, like a shampooer in a Turkish bath, next man"
+  },
+  {
+    "wav": "1272-128104-0005.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 583.392747,
+    "audio_seconds": 9.01,
+    "raw": "it is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression.",
+    "text": "it is obviously unnecessary for us to point out how luminous these criticisms are, how delicate in expression"
+  },
+  {
+    "wav": "1272-128104-0006.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 260.415588,
+    "audio_seconds": 5.64,
+    "raw": "On the general principles of art, Mr Quilter writes with equal lucidity that",
+    "text": "On the general principles of art, Mr Quilter writes with equal lucidity that"
+  },
+  {
+    "wav": "1272-128104-0007.wav",
+    "model": "parakeet-tdt-0.6b-v3-q4",
+    "asr_ms": 492.029775,
+    "audio_seconds": 9.24,
+    "raw": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more factor.",
+    "text": "Painting, he tells us, is of a different quality to mathematics, and finish in art is adding more factor"
+  }
+]
