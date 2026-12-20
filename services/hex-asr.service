@@ -6,6 +6,7 @@ After=network.target
 Type=simple
 Environment=HEX_ASR_MODEL=%h/Work/hexrt/models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
 Environment=HTP_THREADS=4
+Environment=GGML_HEXAGON_POWER_MODE=balanced
 ExecStart=%h/Work/hexrt/build/hex-asr-daemon --serve --host 127.0.0.1 --port 8089
 Restart=on-failure
 RestartSec=3

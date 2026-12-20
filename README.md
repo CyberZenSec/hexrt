@@ -43,8 +43,18 @@ provisioned, and sysmon aborts when the CDSP is busy).
 
 ## Desktop Installation
 
-Run outside any sandbox to link CLIs into `~/.local/bin/`, install the Omarchy bar plugins (`cyberzensec.npu`, `cyberzensec.sentinel`) into `~/.config/omarchy/plugins/`, and install systemd user services (`hex-pw-audio`, `hex-asr`, `hex-fim`, `hex-sentinel`):
+Run outside any sandbox to link CLIs into `~/.local/bin/`, install the Omarchy bar plugins (`cyberzensec.npu`, `cyberzensec.sentinel`) into `~/.config/omarchy/plugins/`, and install systemd user services (`hex-pw-audio`, `hex-asr`, `hex-tts`, `hex-fim`, `hex-sentinel`, and `hex-npu-sleep-guard`):
 
 ```bash
 ./scripts/install-desktop-integrations.sh
+```
+
+### Deep Sleep Power Guard (`hex-npu-sleep-guard`)
+
+Persistent Hexagon HTP / `ggml-hexagon` daemons hold CDSP `HAP_power_set` votes (`sleep_disable=TRUE`) that block SoC-wide `cxsd` / `aosd` / `ddr` collapse during Linux `deep` sleep. Enabling `hex-npu-sleep-guard.service` (`tools/hex-npu-sleep-guard.py`) holds a `systemd-logind` sleep `delay` lock, dynamically discovers and stops any active user `.service` holding `/dev/fastrpc-cdsp*` right before suspend (restoring **99.45%** `cxsd`/`aosd`/`ddr` collapse, verified via `/sys/kernel/debug/qcom_stats/`), and starts those exact services back up on wake:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now hex-npu-sleep-guard.service
+hex-npu-sleep-guard --list
 ```

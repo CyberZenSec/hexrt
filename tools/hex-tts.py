@@ -98,7 +98,7 @@ class HexKokoroEngine:
         kokoro_dir: Path = KOKORO_DIR,
         chunk_t: int = 128,
         quant_mode: str = "w8a8_post16",
-        perf_mode: str = "burst",
+        perf_mode: str = "balanced",
     ):
         self.kokoro_dir = kokoro_dir
         self.chunk_t = chunk_t

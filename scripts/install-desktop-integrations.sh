@@ -19,13 +19,14 @@ for plugin in cyberzensec.npu cyberzensec.sentinel; do
 done
 
 # 2. User systemd services
-for svc in hex-pw-audio.service hex-asr.service hex-tts.service hex-fim.service hex-sentinel.service; do
+for svc in hex-pw-audio.service hex-asr.service hex-tts.service hex-fim.service hex-sentinel.service hex-npu-sleep-guard.service; do
     cp -f "${ROOT}/services/${svc}" "${HOME}/.config/systemd/user/${svc}"
 done
 echo "[OK] Installed systemd user units -> ~/.config/systemd/user/ (run: systemctl --user daemon-reload)"
 
 # 3. CLI symlinks
 ln -sf "${ROOT}/build/hexstat"            "${HOME}/.local/bin/hexstat"
+ln -sf "${ROOT}/tools/hex-npu-sleep-guard.py" "${HOME}/.local/bin/hex-npu-sleep-guard"
 ln -sf "${ROOT}/build/hex-sandbox"        "${HOME}/.local/bin/hex-sandbox"
 ln -sf "${ROOT}/build/hex-llm"            "${HOME}/.local/bin/hex-llm"
 ln -sf "${ROOT}/tools/hex-llm-pack.py"    "${HOME}/.local/bin/hex-llm-pack"

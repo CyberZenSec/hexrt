@@ -115,9 +115,10 @@ class QnnHtpSession:
             "backend_type": "htp",
             "htp_performance_mode": perf_mode,
             "vtcm_mb": str(vtcm_mb),
-            "rpc_control_latency": "10",
             "htp_graph_finalization_optimization_mode": str(opt_mode),
         }
+        if perf_mode in ("burst", "high_performance", "sustained_high_performance"):
+            opts["rpc_control_latency"] = "10"
 
         def make_so(enable_ctx_dump: bool) -> ort.SessionOptions:
             so = ort.SessionOptions()
