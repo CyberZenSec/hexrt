@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hexrt VERSION 0.1.0 LANGUAGES C CXX)
+project(hexrt VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -92,10 +92,6 @@ target_link_libraries(hex-llm PRIVATE hexrt_llm)
 
 add_executable(test_hex_llm tests/test_hex_llm.cpp)
 target_link_libraries(test_hex_llm PRIVATE hexrt_core dl m)
-
-# Phase 7: hex-sentinel Zero-Root Landlock Filesystem + TCP Network Sandbox
-add_executable(hex-sandbox src/sentinel/hex_sandbox.c)
-target_compile_options(hex-sandbox PRIVATE -Wno-pedantic)
 
 # Phase 2.3: Qualcomm QAIRT 2.52 Linux aarch64 HTP FastRPC shim
 add_library(hexrt_qnn_fix SHARED src/core/qnn_fd_fix.c)
@@ -216,7 +212,11 @@ add_executable(test_sysmon tests/test_sysmon.c)
 target_link_libraries(test_sysmon PRIVATE cdsp_sysmon_static dl m)
 hexrt_add_test(test_sysmon COMMAND test_sysmon LABELS "hil")
 
-hexrt_add_test(test_sandbox COMMAND hex-sandbox --selftest LABELS "unit")
+if(EXISTS "${CMAKE_SOURCE_DIR}/tests/test_sleep_guard.py")
+    hexrt_add_test(test_sleep_guard
+        COMMAND ${HEXRT_PYTHON} -m unittest discover -s "${CMAKE_SOURCE_DIR}/tests" -p test_sleep_guard.py
+        LABELS "unit")
+endif()
 
 if(TARGET hexrt_core_bench)
     hexrt_add_test(test_core_bench COMMAND hexrt_core_bench LABELS "hil;bench")

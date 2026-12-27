@@ -49,7 +49,7 @@ _SKEL_UNAVAILABLE = (
     "open hexrt_skel failed",
     "dlopen libcdsprpc",
     "hexrt_cdsp_open",
-    # Another process (LLM/ASR/sentinel) can exhaust the CDSP IOVA window;
+    # Another process (LLM/ASR) can exhaust the CDSP IOVA window;
     # this is an environment condition, not a runtime regression.
     "hexrt_buf_map_cdsp",
     "CDSP IOVA full",

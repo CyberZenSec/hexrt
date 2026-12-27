@@ -141,66 +141,6 @@
       "path": "quicksr_sharp_2x_720p_int8.onnx",
       "bytes": 15450,
       "sha256": "3d8f06423b3fb0cf3cb9176dfb1923d042e9df7c4506b0851431bec48fcc181d"
-    },
-    {
-      "path": "sentinel/hex_ae_net_int8.onnx",
-      "bytes": 9756,
-      "sha256": "8c369ae0e5a06ac915403d8c0c6a0afa99e7a68604435aec490620fe149c58cd"
-    },
-    {
-      "path": "sentinel/hex_ae_net_meta.json",
-      "bytes": 244,
-      "sha256": "e860433be1105d2cce85a0fd33298b1e5ab242ab227638b3ce509e59c302537b"
-    },
-    {
-      "path": "sentinel/hex_ae_proc_int8.onnx",
-      "bytes": 9756,
-      "sha256": "a3ebe3e84bf3980ed40660b1d56fe331917ad9c134927c19d99e381036c0f904"
-    },
-    {
-      "path": "sentinel/hex_ae_proc_meta.json",
-      "bytes": 248,
-      "sha256": "028b3fdb40ab302c2c65f540be40b26f5ff36a791ac320030f7e5b8f0dc9eba0"
-    },
-    {
-      "path": "sentinel/hex_behavior_ae_int8.onnx",
-      "bytes": 9756,
-      "sha256": "e7101dfd26b1ade0fe29b1cecd08c099fb2f003e50b3afc036c11eb314e4b275"
-    },
-    {
-      "path": "sentinel/hex_behavior_ae_meta.json",
-      "bytes": 247,
-      "sha256": "890ef7831640412a988675c2baa4b75f5a8af3d6cbfe2231ad33eab936d60436"
-    },
-    {
-      "path": "sentinel/hex_bin_scan_int8.onnx",
-      "bytes": 14115,
-      "sha256": "14da50f7a81c1d512cd884bf03ddb81e664723b80f0160f61c8e6782e770309d"
-    },
-    {
-      "path": "sentinel/hex_clip_phish_int8.onnx",
-      "bytes": 14117,
-      "sha256": "7692f74830034349c7f6393029b4300b7d698ac26fb63ae8dcc3ec6ce6b1c13c"
-    },
-    {
-      "path": "sentinel/hex_net_beacon_int8.onnx",
-      "bytes": 14117,
-      "sha256": "c1feac305452b7c1f142e76817d7b86eb73d58243994210472e9caf2e04b0b57"
-    },
-    {
-      "path": "sentinel/hex_proc_guard_int8.onnx",
-      "bytes": 14117,
-      "sha256": "435fa29b9a6b6d47b9215f7bc06faacc5d2bcda75f408ed99dea560907b81617"
-    },
-    {
-      "path": "sentinel/hex_semantic_guard_int8.onnx",
-      "bytes": 45163,
-      "sha256": "87dd7cb4c7ec120b033972cf6734955769aae3fa248187600a12961a80c36c05"
-    },
-    {
-      "path": "sentinel/hex_semantic_guard_meta.json",
-      "bytes": 455,
-      "sha256": "9608a95ac94de7565d1b5f7692343cd0d5a6ce11ce71cfb901f55272c2cb8e33"
     }
   ],
   "generated_at": "2026-12-12T20:17:22.942409+00:00"

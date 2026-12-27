@@ -22,4 +22,3 @@ __pycache__/
 *.o
 *.so
 *.so.*
-src/sentinel/ebpf/vmlinux.h

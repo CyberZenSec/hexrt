@@ -6,6 +6,7 @@ Measures wall time (curl) + server-reported elapsed_ms, and word-level WER
 with light normalization (lowercase, strip punctuation, collapse spaces).
 """
 import json
+import os
 import re
 import statistics
 import subprocess
@@ -13,7 +14,10 @@ import sys
 
 REFS = "/tmp/ls/refs.json"
 URL = "http://127.0.0.1:11435/v1/audio/transcriptions"
-KEYFILE = "/home/user/.config/omarchy/agent-local/key"
+KEYFILE = os.environ.get(
+    "OMARCHY_LOCAL_AI_KEYFILE",
+    os.path.expanduser("~/.config/omarchy/agent-local/key"),
+)
 
 
 def norm(s: str) -> list[str]:
