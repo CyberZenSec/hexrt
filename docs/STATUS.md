@@ -1,39 +1,28 @@
 # hexrt Status
 
-Honest, evidence-based status of each component. Every row reflects what was
-actually measured; nothing is marked verified without a measurement behind it.
-Last measurement pass: **2026-12-12** on HP OmniBook 5 (Qualcomm Snapdragon X
-Plus `X1P-42-100`, Hexagon HTP v73, Omarchy Linux ARM64).
+Evidence-based status of each component. Every row reflects what was actually
+measured on hardware or in CI. Latest verification pass: **2026-12-26** on
+HP OmniBook 5 Laptop 14-he0xxx (Qualcomm Snapdragon X Plus `X1P-42-100`,
+Hexagon HTP v73, Omarchy Linux ARM64).
 
-| Component | State | Hardware | Last verified | Known limitation |
+| Component | State | Hardware / Environment | Last verified | Notes / Known limitations |
 |---|---|---|---|---|
-| CMake build (clean tree, `cmake -S . -B build && cmake --build`) | verified | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Clean build succeeds; skel libraries are built separately with `skel/build_skel.sh`, so hardware tests skip (exit 77) until they are staged |
-| `libcdsp_sysmon` (sysmon tests) | beta | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Passes when the CDSP is free; skips with exit 77 while other FastRPC clients hold `/dev/fastrpc-cdsp` |
-| `core_bench` / `skel_bench` | verified | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Both pass with the locally built `libhexrt_skel.so`. `core_bench` now measures an RPC round trip to `HEXRT_METHOD_HWINFO`; the old external `libcalculator_skel.so` dependency was removed |
-| `ctest` green-build suite | verified (device free) | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-26 | Unit tests (`test_sleep_guard`) pass without hardware; hardware tests skip cleanly with exit 77 when the CDSP is busy or skels/models are absent |
-| QNN HTP v73 runtime | verified | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Requires `LD_PRELOAD=build/libhexrt_qnn_fix.so` and semicolon-separated `ADSP_LIBRARY_PATH` (QNN skel directory first). The pinned onnxruntime-qnn can compile an HTP context binary but cannot reload its own saved context binary on this platform (`QNN_COMMON_ERROR_SYSTEM_COMMUNICATION`); the test exercises real HTP execution without context-cache reload |
-| `hexstat` CLI | beta | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Reported `sysmon_active=false`, NPU 0%, clock 0 MHz, NSP 36.9 C, battery 8.53 W while competing FastRPC clients held the CDSP |
-| CDSP device occupancy (`/dev/fastrpc-cdsp`) | — | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | `hex-asr-daemon`, `hex-tts`, `qwen-npu`/`llama-server`, and `hexstat` all use the CDSP. Tests pass when those services are stopped; otherwise hardware tests skip |
-| `hex-npu-sleep-guard` | verified | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-20 | Dynamically pauses user services holding `/dev/fastrpc-cdsp*` across `deep` sleep so `cxsd`/`aosd`/`ddr` collapse cleanly, and restarts them on wake |
-| ASR (Parakeet TDT 0.6B v3 + HTP patch) | beta | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-12 | Hermetic recipe now pinning whisper.cpp `45acbba` plus `patches/whisper-cpp-parakeet-hexagon-htp.patch`; `scripts/build-whisper-htp.sh` builds `libparakeet.so` against a local llama.cpp Hexagon install. The prebuilt daemon starts and warms on HTP v73 (1373 ms) |
-| `models/` artifacts | beta | HP OmniBook 5, Snapdragon X Plus (HTP v73) | 2026-12-26 | `models/manifest.json` records SHA-256 sums for runtime model artifacts. Model binaries themselves are not committed |
-| Generic Linux (x86_64) build | verified | CI container (no Qualcomm SDK) | 2026-12-12 | CMake falls back to `compat/fastrpc` + an error-returning `cdsprpc_stub` when the SDK headers are absent; EGL/GLES/GBM targets are optional. The resulting suite passes with hardware tests skipped |
-| Repo hygiene (LICENSE / CI / pyproject) | verified | GitLab shared runner `docker-lab` | 2026-12-12 | Apache-2.0 LICENSE/NOTICE, `pyproject.toml`/`uv.lock`, bootstrap, doctor and path ratchet added. Pipeline 368 (`main`, `e97244a`) passed lint, generic build, and unit test on the shared Docker runner; the tagged HIL job remains manual. A duplicate runner registration on the NAS intermittently grabs jobs and hangs pulling its helper image; the `docker-lab` runner is the known-good executor |
-| README Phase 1–8 performance figures | — | Snapdragon X Plus (HTP v73) | pre-2026-12-12 (historical) | Not re-verified in the latest pass; treat as results of earlier runs until re-measured |
+| CMake native + compat builds (`-DHEXRT_USE_COMPAT_FASTRPC=ON/OFF`) | verified | HP OmniBook 5 (`aarch64`) + GitHub Actions (`ubuntu-24.04` / `ubuntu-24.04-arm`) | 2026-12-26 | Builds cleanly with `-Wall -Wextra -Wpedantic`; hardware tests skip cleanly (exit 77) when skels, models, or CDSP are absent |
+| `libcdsp_sysmon` + `hexstat` CLI | verified | HP OmniBook 5 (HTP v73, `hp-omnibook-5-firmware 20261102-4`, `fastrpc 1.0.10-2`) | 2026-12-26 | Leader/follower shared cache (`$XDG_RUNTIME_DIR/hexrt-sysmon.{lock,cache}`, 6 s TTL, 3 s backoff) + bounded slot-0-dodge `poll()`/`waitpid`; runs concurrently alongside active `llama-server` / ASR daemons. `test_sysmon_cache` runs in CI without hardware |
+| `hex-npu-sleep-guard` | verified | HP OmniBook 5 (HTP v73) + CI (`test_sleep_guard`) | 2026-12-26 | Dynamically pauses user services holding `/dev/fastrpc-cdsp*` across `deep` sleep so `cxsd`/`aosd`/`ddr` collapse cleanly (99.45%), and restarts them on wake |
+| `hex-llm v2` (bare-metal 76 KB Hexagon v73 skel, `BitNet-b1.58-2B-4T`) | verified | HP OmniBook 5 (HTP v73, zero QAIRT) | 2026-12-26 | `38.99 tok/s` decode (`24.98 ms/tok` DSP), `61.6 tok/s` prefill, `216 ms` warm load (`753 ms` cold) across 11 DMA-BUF banks; skels built separately via `skel/build_skel.sh` |
+| `core_bench` / `skel_bench` | verified | HP OmniBook 5 (HTP v73) | 2026-12-12 | Both pass with locally built `libhexrt_skel.so` (`HEXRT_METHOD_HWINFO` round-trip) |
+| Parakeet TDT 0.6B v3 HTP ASR (`q4_0` / `q8_0`) | verified | HP OmniBook 5 (HTP v73) | 2026-12-26 | Pinned `whisper.cpp` `45acbba` + HTP patch; `122.4 ms` median (`2.55%` WER on 40 LibriSpeech clips, `0.00%` WER on 46.97 s split, `5.47 core-ms/s` CPU) |
+| QNN HTP v73 runtime | verified | HP OmniBook 5 (HTP v73) | 2026-12-12 | Requires `LD_PRELOAD=build/libhexrt_qnn_fix.so` and semicolon-separated `ADSP_LIBRARY_PATH`. Pinned `onnxruntime-qnn` executes on HTP but cannot reload its own saved context binary (`QNN_COMMON_ERROR_SYSTEM_COMMUNICATION`) |
+| `models/manifest.json` | beta | HP OmniBook 5 | 2026-12-26 | Records SHA-256 sums for 28 runtime model artifacts; model binaries are not committed |
+| Repo hygiene & GitHub Actions CI | verified | `.github/workflows/ci.yml` (`ubuntu-24.04`, `ubuntu-24.04-arm`) | 2026-12-26 | Apache-2.0 LICENSE/NOTICE, `scripts/check-paths.sh`, compat CMake build, `ctest -L unit --no-tests=error`, and Python syntax checks on every push/PR |
+| Historical Phase 3–6 benchmarks (VSR, PipeWire audio/cam, Diffusion, `hex-indexd`) | historical | Snapdragon X Plus (HTP v73) | 2026-12-12 | Measured in earlier passes; not re-run in the 2026-12-26 pass |
 
-## Notes
+## Test Exit-Code Contract
 
-- "verified" means a clean build or test run was observed on the stated
-  hardware on the stated date. "beta" means it runs and reports, but with
-  known gaps. "experimental" means it currently fails or aborts in the
-  measured configuration.
-- Tests follow a single contract: exit `0` = pass, exit `77` = skip with a
-  reason on stderr, exit `1` = fail. `HEXRT_HIL_STRICT=1` turns every skip
-  into a failure, so a hardware runner can demand real execution.
-- The strict HIL baseline was taken with all competing FastRPC clients stopped
-  and `build/hexstat` temporarily moved aside (Quickshell respawns it). It is
-  reproducible with:
+- `0` = PASS, `77` = SKIP (with reason on stderr), `1` = FAIL.
+- `HEXRT_HIL_STRICT=1` turns every hardware SKIP into a hard FAIL.
+- Unit tests (`ctest -L unit --output-on-failure --no-tests=error`) require no Qualcomm SDK or CDSP hardware and run in GitHub Actions CI.
+- Strict HIL run (with competing FastRPC clients stopped):
   `HEXRT_HIL_STRICT=1 ctest --test-dir build -L hil --output-on-failure`.
-- `test_qnn_runtime` re-execs itself with `LD_PRELOAD` so the QAIRT faster-IPC
-  fix is active. Running it through `pytest` intentionally skips that path and
-  reports a skip; the ctest runner is the supported execution path.
+- `test_qnn_runtime` re-execs itself with `LD_PRELOAD` for the QAIRT faster-IPC fix; run via `ctest`, not directly under `pytest`.

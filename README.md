@@ -1,59 +1,99 @@
-# hexrt — Linux ARM64 Qualcomm Hexagon HTP v73 (Snapdragon X) Full-Stack NPU Suite
+# hexrt — Linux ARM64 Qualcomm Hexagon HTP v73 (Snapdragon X) NPU Suite
 
-End-to-end hardware-validated NPU runtime (see [Status](docs/STATUS.md) for
-what is currently re-verified vs. historical), bare-metal Hexagon v73 custom skel, zero-copy DMA-BUF vision & super-resolution suite, PipeWire neural audio & webcam ISP, offline Whisper ASR & live captions, custom 2-bit/1.58-bit HVX `vlut16` LLM engine, heterogeneous MoE tooling, and upstream `omarchy-local-ai` Snapdragon X recipes.
+[![CI](https://github.com/CyberZenSec/hexrt/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberZenSec/hexrt/actions/workflows/ci.yml)
 
-Built and (previously) hardware-verified on **HP OmniBook 5 Laptop 14-he0xxx** (Qualcomm Snapdragon X Plus `X1P-42-100`, Hexagon HTP v73 45 TOPS INT8 with 4× 128B HVX, 1× HMX, 8 MiB VTCM, Adreno X1-45 GPU, Qualcomm Iris V4L2 M2M codec, 32 GB LPDDR5X, Omarchy Linux ARM64).
+Open-source Linux ARM64 runtime, bare-metal Hexagon v73 custom skels, NPU profiler, deep-sleep guard, and media/voice/LLM tooling for Qualcomm Snapdragon X laptops (Hexagon HTP v73, 45 TOPS INT8, 4x 128B HVX, 1x HMX, 8 MiB VTCM).
 
-## Architecture & Tracks
+Built and hardware-verified on **HP OmniBook 5 Laptop 14-he0xxx** (Qualcomm Snapdragon X Plus `X1P-42-100`, Hexagon HTP v73, Adreno X1-45 GPU, Qualcomm Iris V4L2 M2M codec, 32 GB LPDDR5X, Omarchy Linux ARM64). See [docs/STATUS.md](docs/STATUS.md) for current verification dates and caveats.
 
-| Phase | Component | Location | Key Hardware-Verified Result |
-|---|---|---|---|
-| **1** | `libcdsp_sysmon` + `hexstat` CLI profiler | `src/sysmon/`, `tools/hexstat.cpp` | Live NPU / HVX / HMX %, CDSP MHz, NSP temp, slot-0-dodge, ~24 mW idle |
-| **1** | `btop` Hexagon NPU Panel | `../btop` (`feat/qualcomm-hexagon-npu`) | Live `Adreno` + `Hexagon` (`HVX`/`HMX`) side-by-side panels |
-| **1** | Omarchy Bar NPU Widget | `omarchy-plugin/cyberzensec.npu/` | Validated with `omarchy plugin validate` (0 errors) |
-| **2** | `libhexrt_core` DMA-BUF + Multi-Bank Pool | `src/core/hexrt_core.cpp`, `hexrt_pool.cpp` | `58.7 GB/s` DMA-BUF, `0.53 ms` 128 MiB CDSP mmap, `121.3 us` FastRPC RTT |
-| **2** | Bare-Metal Hexagon v73 Custom Skel | `skel/hexrt_skel.c`, `skel/build_skel.sh` | Compiled natively on ARM64 via LLVM 22 (`Flags: 0x73`, 20 KB), 100% bit-exact: `0.631 ms` 4-pass VTCM Conv3x3 (14.5× vs CPU), `0.372 ms` multiplication-free 2-bit `vlut16` GEMV (42.5× vs CPU), `6.50×` 1-kick bytecode megakernel speedup |
-| **2** | Linux aarch64 QNN HTP v73 Runtime + Fix | `src/core/qnn_fd_fix.c`, `src/core/hexrt_qnn.py` | Fixes Qualcomm QAIRT 2.52 faster-IPC polling bug; **732 FPS** 540p→1080p QuickSR-Small (beats Windows 11 `npu-play`!), `5.1 ms` warm context binary reload (`59.8×` faster) |
-| **3** | Zero-Copy DMA-BUF Vision & VSR Suite | `src/vision/hex_gl_post.cpp`, `export_quicksr_sharp.py`, `tools/hex-vsr.py`, `hex-mpv-vsr`, `hex-gamescope`, `hex-gliff-upscale` | **1.254 ms** Adreno X1-45 zero-copy DMA-BUF SSAA+RCAS+Temporal+IGN; calibrated QuickSR-Sharp **+0.80 dB over Bicubic @ 729 FPS**; full 3-engine `Iris HW Decode \|\| Hexagon HTP v73 1440p SR \|\| Adreno 1920×1200 OLED` at **80 FPS end-to-end** |
-| **4** | PipeWire Neural Audio, Dual-DSP & Webcam ISP | `src/audio/export_npu_audio.py`, `hex_pw_bridge.c`, `tools/hex-pw-audio.py`, `src/vision/export_npu_cam.py`, `tools/hex-pw-cam.py`, `services/60-fastrpc-adsp.rules` | **+7.76 dB SNR gain** (`r=0.800`) at **0.187 ms / 10 ms frame** (`53×` real-time, `1.87%` duty); **+13.33 dB** 720p low-light webcam denoise + portrait bokeh (`IoU=0.767`) at **1.89 ms (528 FPS)** |
-| **5** | Hexagon Whisper ASR, Captions, Omacut & Diffusion | `patches/whisper-cpp-hexagon-htp.patch`, `tools/hex-asr-server.py`, `hex-captions.py`, `hex-captions-overlay.qml`, `hex-omacut.py`, `benchmarks/bench_diffusion_htp.py` | Patched `whisper.cpp` on `HTP0`: **68.9 ms** encode (`4.37×` vs CPU, `160×` real-time); `hex-omacut` auto-SRT + VAD + 2,974 FPS scene-index + 151 FPS RIFE-Lite; **24.5–26.7 TOPS** Diffusion UNet (`9.3–11.5×` vs 8-core Oryon) & **25.9×** SD VAE decode |
-| **6** | Custom `hex-llm`, `CdspBigBankGuard`, Dev Daemons & `omarchy-local-ai` | `src/llm/hex_llm_engine.cpp`, `tools/hex-bank-run.py`, `hex-hetero-moe.py`, `hex-indexd.py`, `hex-ocr.py`, `services/hex-fim.service`, `omarchy-local-ai/` | **3,299 chunks/sec** semantic code indexer (`hex-indexd`); **4,327 t/s** (0.8B), **3,104 t/s** (2B, `8.23×`), **1,189 t/s** (4B, `9.84×`), **95.6 t/s** (35B-A3B Hybrid) prefill via `CdspBigBankGuard`; upstream `omarchy-local-ai` Snapdragon X package |
-| **7** | Full-Duplex Hexagon HTP v73 Voice Stack (Parakeet TDT 0.6B v3 ASR + Kokoro-82M TTS + `hex-voice`) | `patches/whisper-cpp-parakeet-hexagon-htp.patch`, `src/asr/hex_parakeet_daemon.cpp`, `src/asr/export_kokoro_htp.py`, `src/asr/kokoro_g2p.py`, `tools/hex-tts.py`, `tools/hex-voice.py`, `services/hex-asr.service`, `services/hex-tts.service`, `tests/test_voice_stack.py` | **Parakeet TDT 0.6B v3 (`q4_0`) 100% on `HTP0` (`n_splits=1`)**: **162.7 ms** mean across 8 LibriSpeech clips (**66.3× real-time**, `RTF=0.0151`, **2.00% WER** — **2.27× faster & half the WER** of Omarchy stock CPU `voice-lite`, **7.9× faster** than warm HTP Whisper `large-v3-turbo`) via native C++20 `hex-asr-daemon` (direct `SW_ASR_WORKER` + OpenAI `/v1/audio/transcriptions`); **Kokoro-82M TTS** HiFi-GAN vocoder strictly on Hexagon HTP v73 (`0` CPU fallback, `Pow(x,2)->Mul(x,x)` fix, W8A8+A16-post): **63.9 ms** / 1.60 s chunk (**3.58× vs 8-core Oryon CPU**, `25× RT`, `corr=0.958`, 100% round-trip intelligible through HTP Parakeet); full offline `hex-voice` loop |
-| **8** | `hex-llm v2` Real Bare-Metal 1.58-Bit / 2-Bit HVX LLM Runtime & OpenAI Server | `skel/hexrt_llm_skel.c`, `include/hexrt/llm_abi.h`, `include/hexrt/hllm_format.h`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp`, `tests/test_hex_llm.cpp`, `tests/test_hex_llm_e2e.py` | **Zero QAIRT, pure bare-metal 76 KB Hexagon v73 skel (`libhexrt_llm_skel.so`) running real Microsoft `BitNet-b1.58-2B-4T` (2.4B, 30L, 128K vocab, 820 MiB `.hllm`)**: **37.66 tok/s** M=1 decode (**25.8 ms/tok**, **49.9–55.2 GB/s** double-buffered Hardware User-DMA VTCM `vlut16` GEMV, **47.6 GB/s** Q8_0 `vrmpy` `lm_head`), **58–63 tok/s** prefill, **220 ms** cold load across 11 `<=120 MiB` DMA-BUF banks; full HVX RMSNorm/SubLN, RoPE (NeoX & Norm), FP16 KV-cache GQA attention, ReLU²-GLU & SwiGLU, GGUF (`I2_S`/`TQ2_0`/`Q4_0`/`Q4_K`/`Q8_0`) + HF safetensors packer, native BPE tokenizer, and zero-dep OpenAI HTTP/SSE server (`/v1/chat/completions`, `/v1/completions`) |
+## Highlights & Quickstarts
 
-## Quickstart
+### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit Hexagon v73 LLM Runtime (Zero QAIRT)
+
+A **76 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB` packed across 11 DMA-BUF banks) end-to-end on HVX `vlut16`:
+
+- **38.99 tok/s** decode (`24.98 ms/tok` DSP, `34.2 GB/s` effective BW), **61.6 tok/s** prefill, **216 ms** warm load (re-verified 2026-12-26 on `X1P-42-100` HTP v73)
+- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, plus ternary/2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py`)
+- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`)
 
 ```bash
+# 1. Build host tools + 76 KB bare-metal Hexagon v73 skels
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc)"
+./skel/build_skel.sh
+
+# 2. Pack a BitNet HF safetensors directory or GGUF model into .hllm
+python3 tools/hex-llm-pack.py /path/to/bitnet-b1.58-2B-4T -o bitnet-b1.58-2B-4T.hllm
+
+# 3. Benchmark, generate, or serve OpenAI-compatible HTTP/SSE on HTP v73
+./build/hex-llm bench -m bitnet-b1.58-2B-4T.hllm --pp 64 --tg 64
+./build/hex-llm run   -m bitnet-b1.58-2B-4T.hllm --chat -p "Explain what a Hexagon DSP is in one sentence."
+./build/hex-llm serve -m bitnet-b1.58-2B-4T.hllm --host 127.0.0.1 --port 8090
+```
+
+### 2. `hexstat` — Live Hexagon CDSP SysMon Profiler
+
+Reports live NPU %, HVX %, HMX %, CDSP MHz, NSP/GPU/CPU thermals, and battery power with a slot-0-dodge FastRPC initializer and a **leader/follower shared telemetry cache** (`$XDG_RUNTIME_DIR/hexrt-sysmon.cache`) so multiple widgets and CLI tools share a single CDSP FastRPC session concurrently.
+
+- **Omarchy (`aarch64`):** packaged in the official `omarchy` repository ([omacom/omarchy-pkgs#5646](https://github.com/omacom/omarchy-pkgs/pull/5646)):
+  ```bash
+  sudo pacman -S hexstat
+  hexstat --once
+  ```
+- **Companion Omarchy bar plugins:** [CyberZenSec/omarchy-npu](https://github.com/CyberZenSec/omarchy-npu) (`cyberzensec.npu`) and [CyberZenSec/omarchy-fan](https://github.com/CyberZenSec/omarchy-fan) (`cyberzensec.fan`), plus Qualcomm Adreno/Hexagon `btop` panels ([omacom/omarchy-pkgs#5351](https://github.com/omacom/omarchy-pkgs/pull/5351)).
+
+### 3. `hex-npu-sleep-guard` — Deep-Sleep Battery Saver for Persistent HTP Daemons
+
+Persistent `ggml-hexagon` / HTP daemons hold CDSP `HAP_power_set` (`sleep_disable=TRUE`) votes that block SoC-wide `cxsd` / `aosd` / `ddr` collapse during Linux `deep` sleep (tracked upstream in [ggml-org/llama.cpp#35320](https://github.com/ggml-org/llama.cpp/issues/35320), with idle power-release work in [#35557](https://github.com/ggml-org/llama.cpp/pull/35557)).
+
+Until upstream idle power release lands in every runtime, `hex-npu-sleep-guard` (`tools/hex-npu-sleep-guard.py`, zero C++ deps) holds a `systemd-logind` sleep `delay` lock, dynamically stops any user `.service` holding `/dev/fastrpc-cdsp*` right before suspend (restoring **99.45%** `cxsd`/`aosd`/`ddr` collapse), and restarts those exact services on wake:
+
+```bash
+install -Dm755 tools/hex-npu-sleep-guard.py ~/.local/bin/hex-npu-sleep-guard
+install -Dm644 services/hex-npu-sleep-guard.service ~/.config/systemd/user/hex-npu-sleep-guard.service
+systemctl --user daemon-reload
+systemctl --user enable --now hex-npu-sleep-guard.service
+hex-npu-sleep-guard --list
+```
+
+## Full Architecture & Tracks
+
+| Phase | Component | Location | Hardware Result |
+|---|---|---|---|
+| **1** | `libcdsp_sysmon` + `hexstat` CLI profiler | `src/sysmon/`, `tools/hexstat.cpp` | Live NPU / HVX / HMX %, CDSP MHz, NSP temp, slot-0-dodge, leader/follower cache, ~24 mW idle; packaged in Omarchy (`pacman -S hexstat`) |
+| **1** | `btop` Adreno + Hexagon NPU panels | [omacom/omarchy-pkgs#5351](https://github.com/omacom/omarchy-pkgs/pull/5351) | Live `Adreno` + `Hexagon` (`HVX`/`HMX`) side-by-side panels |
+| **1** | Omarchy Bar NPU Widget | [CyberZenSec/omarchy-npu](https://github.com/CyberZenSec/omarchy-npu) (mirrored in `omarchy-plugin/cyberzensec.npu/`) | Published & verified on Omarchy Plugin Marketplace |
+| **2** | `libhexrt_core` DMA-BUF + Multi-Bank Pool | `src/core/hexrt_core.cpp`, `hexrt_pool.cpp` | `58.7 GB/s` DMA-BUF, `0.53 ms` 128 MiB CDSP mmap, `121.3 us` FastRPC RTT |
+| **2** | Bare-Metal Hexagon v73 Custom Skel | `skel/hexrt_skel.c`, `skel/build_skel.sh` | Compiled natively on ARM64 via LLVM 22 (`Flags: 0x73`, 20 KB), bit-exact: `0.631 ms` VTCM Conv3x3 (`14.5x` vs CPU), `0.372 ms` 2-bit `vlut16` GEMV (`42.5x` vs CPU) |
+| **2** | Linux aarch64 QNN HTP v73 Runtime + Fix | `src/core/qnn_fd_fix.c`, `src/core/hexrt_qnn.py` | Fixes Qualcomm QAIRT 2.52 faster-IPC polling bug; **732 FPS** 540p->1080p QuickSR-Small |
+| **3** | Zero-Copy DMA-BUF Vision & VSR Suite | `src/vision/hex_gl_post.cpp`, `tools/hex-vsr.py`, `hex-mpv-vsr`, `hex-gamescope`, `hex-gliff-upscale` | **1.254 ms** Adreno X1-45 zero-copy DMA-BUF SSAA+RCAS+Temporal+IGN; **80 FPS** end-to-end Iris decode \|\| HTP SR \|\| Adreno OLED |
+| **4** | PipeWire Neural Audio, Dual-DSP & Webcam ISP | `src/audio/`, `tools/hex-pw-audio.py`, `tools/hex-pw-cam.py`, `services/60-fastrpc-adsp.rules` | **+7.76 dB** SNR at `0.187 ms` / 10 ms frame (`53x` RT); **+13.33 dB** 720p webcam denoise + bokeh at `1.89 ms` (`528 FPS`) |
+| **5** | Hexagon Whisper ASR, Captions, Omacut & Diffusion | `patches/whisper-cpp-hexagon-htp.patch`, `tools/hex-asr-server.py`, `hex-captions.py`, `hex-omacut.py` | Patched `whisper.cpp` on `HTP0`: `68.9 ms` encode (`4.37x` vs CPU); `24.5–26.7 TOPS` Diffusion UNet |
+| **6** | `CdspBigBankGuard` & Dev Daemons | `tools/hex-bank-run.py`, `hex-hetero-moe.py`, `hex-indexd.py`, `hex-ocr.py`, `services/hex-fim.service` | `3,299 chunks/sec` semantic code indexer; `4,327 t/s` (0.8B) / `3,104 t/s` (2B) prefill via `CdspBigBankGuard` |
+| **7** | Full-Duplex Hexagon HTP v73 Voice Stack (Parakeet TDT 0.6B v3 + Kokoro-82M) | `patches/whisper-cpp-parakeet-hexagon-htp.patch`, `src/asr/hex_parakeet_daemon.cpp`, `src/asr/export_kokoro_htp.py`, `tools/hex-tts.py`, `tools/hex-voice.py` | **Parakeet TDT 0.6B v3 (`q4_0`) 100% on `HTP0`**: `122.4 ms` median across 40 LibriSpeech clips (`2.55%` WER, `5.5 core-ms/s` CPU); Kokoro HiFi-GAN vocoder on HTP v73 (`63.9 ms` / 1.6 s chunk) |
+| **8** | `hex-llm v2` Bare-Metal 1.58-Bit / 2-Bit HVX LLM Runtime | `skel/hexrt_llm_skel.c`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp` | **38.99 tok/s** M=1 decode, **61.6 tok/s** prefill, **216 ms** warm load on `BitNet-b1.58-2B-4T` (`76 KB` skel, zero QAIRT) |
+
+## Build & Test
+
+```bash
+# Generic Linux / CI (no Qualcomm SDK required)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEXRT_USE_COMPAT_FASTRPC=ON
+cmake --build build -j"$(nproc)"
+ctest --test-dir build -L unit --output-on-failure
+
+# Snapdragon X host (with system fastrpc + Hexagon SDK)
 ./scripts/bootstrap.sh
 ctest --preset dev --output-on-failure
 ./scripts/hexrt-doctor.sh
 ```
 
-(If you prefer the raw CMake flow: `cmake -S . -B build && cmake --build build -j8`, then `skel/build_skel.sh`, then `ctest --test-dir build --output-on-failure`.)
+## Full Desktop Installation (Omarchy)
 
-## Status
-
-See [docs/STATUS.md](docs/STATUS.md) for the evidence-based status of each
-component as of 2026-12-12. The "Key Hardware-Verified Result" column above
-records historical measurements from earlier runs; not all of them are
-currently re-verified (e.g. skel benchmarks fail until the skel libraries are
-provisioned, and sysmon aborts when the CDSP is busy).
-
-## Desktop Installation
-
-Run outside any sandbox to link CLIs into `~/.local/bin/`, install the Omarchy bar plugin (`cyberzensec.npu`) into `~/.config/omarchy/plugins/`, and install systemd user services (`hex-pw-audio`, `hex-asr`, `hex-tts`, `hex-fim`, and `hex-npu-sleep-guard`):
+Run outside any sandbox to link all CLIs into `~/.local/bin/`, install the NPU bar plugin, and copy the systemd user units:
 
 ```bash
 ./scripts/install-desktop-integrations.sh
 ```
 
-### Deep Sleep Power Guard (`hex-npu-sleep-guard`)
+## License
 
-Persistent Hexagon HTP / `ggml-hexagon` daemons hold CDSP `HAP_power_set` votes (`sleep_disable=TRUE`) that block SoC-wide `cxsd` / `aosd` / `ddr` collapse during Linux `deep` sleep. Enabling `hex-npu-sleep-guard.service` (`tools/hex-npu-sleep-guard.py`) holds a `systemd-logind` sleep `delay` lock, dynamically discovers and stops any active user `.service` holding `/dev/fastrpc-cdsp*` right before suspend (restoring **99.45%** `cxsd`/`aosd`/`ddr` collapse, verified via `/sys/kernel/debug/qcom_stats/`), and starts those exact services back up on wake:
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now hex-npu-sleep-guard.service
-hex-npu-sleep-guard --list
-```
+Apache-2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).

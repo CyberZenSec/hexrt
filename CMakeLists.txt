@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hexrt VERSION 0.2.0 LANGUAGES C CXX)
+project(hexrt VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -211,6 +211,10 @@ endfunction()
 add_executable(test_sysmon tests/test_sysmon.c)
 target_link_libraries(test_sysmon PRIVATE cdsp_sysmon_static dl m)
 hexrt_add_test(test_sysmon COMMAND test_sysmon LABELS "hil")
+
+add_executable(test_sysmon_cache tests/test_sysmon_cache.c)
+target_link_libraries(test_sysmon_cache PRIVATE cdsp_sysmon_static dl m)
+hexrt_add_test(test_sysmon_cache COMMAND test_sysmon_cache LABELS "unit")
 
 if(EXISTS "${CMAKE_SOURCE_DIR}/tests/test_sleep_guard.py")
     hexrt_add_test(test_sleep_guard

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-unit:
+    name: Build & Unit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ python3
+
+      - name: Check for hardcoded paths
+        run: ./scripts/check-paths.sh
+
+      - name: Configure and build (compat FastRPC)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHEXRT_USE_COMPAT_FASTRPC=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Run unit tests
+        run: ctest --test-dir build -L unit --output-on-failure --no-tests=error
+
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile \
+            tools/*.py \
+            scripts/*.py \
+            src/*/*.py \
+            tests/*.py

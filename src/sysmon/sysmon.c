@@ -5,10 +5,14 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -51,6 +55,27 @@ typedef union {
 #define MAX_ZONES 16
 #define PATH_CAP  320
 
+#define HEXRT_SYSMON_CACHE_MAGIC   0x4858534Du /* "HXSM" */
+#define HEXRT_SYSMON_CACHE_VERSION 1u
+#define HEXRT_SYSMON_CACHE_TTL_US  6000000LL   /* 6.0 s freshness window for followers */
+#define HEXRT_SYSMON_RETRY_US      3000000LL   /* 3.0 s backoff after FastRPC open failure */
+
+#define HEXRT_DODGE_READY_MS       1500
+#define HEXRT_DODGE_HOLD_MS        2000
+#define HEXRT_DODGE_REAP_MS        500
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    int64_t  timestamp_us;
+    int32_t  leader_pid;
+    uint32_t cdsp_clk_khz;
+    uint32_t raw_metric2;
+    float    npu_busy_pct;
+    float    hvx_busy_pct;
+    float    hmx_busy_pct;
+} hexrt_sysmon_cache_t;
+
 struct hexrt_sysmon {
     void *dl_handle;
     fn_remote_handle64_open   rpc_open;
@@ -60,6 +85,13 @@ struct hexrt_sysmon {
     remote_handle64_t handle;
     bool              sysmon_inited;
     bool              primed;
+
+    bool              use_cache;
+    int               leader_lock_fd;
+    int64_t           next_retry_us;
+    int               consecutive_rpc_errs;
+    char              lock_path[PATH_CAP];
+    char              cache_path[PATH_CAP];
 
     char cdsp_state_path[PATH_CAP];
     char adsp_state_path[PATH_CAP];
@@ -110,6 +142,42 @@ static float clamp_pct(float v) {
     if (!isfinite(v) || v < 0.0f) return 0.0f;
     if (v > 100.0f) return 100.0f;
     return v;
+}
+
+static void poll_fd_bounded(int fd, int timeout_ms) {
+    int64_t deadline = monotonic_us() + (int64_t)timeout_ms * 1000LL;
+    for (;;) {
+        int64_t rem_us = deadline - monotonic_us();
+        if (rem_us <= 0) return;
+        struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        int rc = poll(&pfd, 1, (int)((rem_us + 999LL) / 1000LL));
+        if (rc < 0 && errno == EINTR) continue;
+        if (rc > 0 && (pfd.revents & POLLIN)) {
+            char sig = 0;
+            ssize_t r = read(fd, &sig, 1);
+            (void)r;
+        }
+        return;
+    }
+}
+
+static void reap_child_bounded(pid_t pid, int timeout_ms) {
+    if (pid <= 0) return;
+    int64_t deadline = monotonic_us() + (int64_t)timeout_ms * 1000LL;
+    for (;;) {
+        pid_t w = waitpid(pid, NULL, WNOHANG);
+        if (w == pid || (w < 0 && errno == ECHILD)) return;
+        if (monotonic_us() >= deadline) break;
+        usleep(10000);
+    }
+    (void)kill(pid, SIGKILL);
+    int64_t kill_deadline = monotonic_us() + 500000LL;
+    for (;;) {
+        pid_t w = waitpid(pid, NULL, WNOHANG);
+        if (w == pid || (w < 0 && errno == ECHILD)) return;
+        if (monotonic_us() >= kill_deadline) return;
+        usleep(10000);
+    }
 }
 
 static void discover_sysfs(hexrt_sysmon_t *ctx) {
@@ -208,6 +276,7 @@ static void discover_sysfs(hexrt_sysmon_t *ctx) {
 }
 
 static void ensure_dsp_lib_path(void) {
+    if (access("/usr/lib/dsp/cdsp", R_OK | X_OK) != 0) return;
     const char *cur = getenv("ADSP_LIBRARY_PATH");
     if (!cur || !cur[0]) {
         setenv("ADSP_LIBRARY_PATH", "/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp", 0);
@@ -216,6 +285,112 @@ static void ensure_dsp_lib_path(void) {
         snprintf(merged, sizeof(merged), "%s;/usr/lib/dsp/cdsp", cur);
         setenv("ADSP_LIBRARY_PATH", merged, 1);
     }
+}
+
+static void init_cache_paths(hexrt_sysmon_t *ctx) {
+    ctx->leader_lock_fd = -1;
+    const char *no_cache = getenv("HEXRT_SYSMON_NO_CACHE");
+    ctx->use_cache = !(no_cache && no_cache[0] && strcmp(no_cache, "0") != 0);
+    if (!ctx->use_cache) return;
+
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    if (xdg && xdg[0] == '/' && access(xdg, W_OK | X_OK) == 0) {
+        snprintf(ctx->lock_path, sizeof(ctx->lock_path), "%s/hexrt-sysmon.lock", xdg);
+        snprintf(ctx->cache_path, sizeof(ctx->cache_path), "%s/hexrt-sysmon.cache", xdg);
+    } else {
+        unsigned uid = (unsigned)getuid();
+        snprintf(ctx->lock_path, sizeof(ctx->lock_path), "/tmp/hexrt-sysmon-%u.lock", uid);
+        snprintf(ctx->cache_path, sizeof(ctx->cache_path), "/tmp/hexrt-sysmon-%u.cache", uid);
+    }
+}
+
+static bool try_acquire_leader_lock(hexrt_sysmon_t *ctx) {
+    if (!ctx->use_cache || !ctx->lock_path[0]) return true;
+    if (ctx->leader_lock_fd >= 0) return true;
+
+    int fd = open(ctx->lock_path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return false;
+
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        ctx->leader_lock_fd = fd;
+        return true;
+    }
+
+    close(fd);
+    return false;
+}
+
+static void release_leader_lock(hexrt_sysmon_t *ctx, bool unlink_cache) {
+    if (unlink_cache && ctx->leader_lock_fd >= 0 && ctx->cache_path[0]) {
+        unlink(ctx->cache_path);
+    }
+    if (ctx->leader_lock_fd >= 0) {
+        flock(ctx->leader_lock_fd, LOCK_UN);
+        close(ctx->leader_lock_fd);
+        ctx->leader_lock_fd = -1;
+    }
+}
+
+static void write_cache_sample(const hexrt_sysmon_t *ctx, const hexrt_sysmon_sample_t *s) {
+    if (!ctx->use_cache || !ctx->cache_path[0]) return;
+
+    hexrt_sysmon_cache_t c;
+    memset(&c, 0, sizeof(c));
+    c.magic        = HEXRT_SYSMON_CACHE_MAGIC;
+    c.version      = HEXRT_SYSMON_CACHE_VERSION;
+    c.timestamp_us = s->timestamp_us;
+    c.leader_pid   = (int32_t)getpid();
+    c.cdsp_clk_khz = s->cdsp_clk_khz;
+    c.raw_metric2  = s->raw_metric2;
+    c.npu_busy_pct = s->npu_busy_pct;
+    c.hvx_busy_pct = s->hvx_busy_pct;
+    c.hmx_busy_pct = s->hmx_busy_pct;
+
+    char tmp[PATH_CAP + 32];
+    snprintf(tmp, sizeof(tmp), "%s.%d.tmp", ctx->cache_path, (int)getpid());
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return;
+    ssize_t n = write(fd, &c, sizeof(c));
+    close(fd);
+    if (n == (ssize_t)sizeof(c)) {
+        if (rename(tmp, ctx->cache_path) != 0) unlink(tmp);
+    } else {
+        unlink(tmp);
+    }
+}
+
+static bool read_cache_sample(const hexrt_sysmon_t *ctx, int64_t now_us, hexrt_sysmon_cache_t *out_c) {
+    if (!ctx->use_cache || !ctx->cache_path[0]) return false;
+
+    int fd = open(ctx->cache_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return false;
+    hexrt_sysmon_cache_t c;
+    ssize_t n = read(fd, &c, sizeof(c));
+    close(fd);
+    if (n != (ssize_t)sizeof(c)) return false;
+
+    if (c.magic != HEXRT_SYSMON_CACHE_MAGIC || c.version != HEXRT_SYSMON_CACHE_VERSION) return false;
+    if (now_us < c.timestamp_us || (now_us - c.timestamp_us) > HEXRT_SYSMON_CACHE_TTL_US) return false;
+    if (c.leader_pid <= 0) return false;
+    if (kill((pid_t)c.leader_pid, 0) != 0 && errno == ESRCH) return false;
+
+    *out_c = c;
+    return true;
+}
+
+static void close_fastrpc_session(hexrt_sysmon_t *ctx) {
+    if (ctx->sysmon_inited && ctx->handle && ctx->rpc_invoke) {
+        uint32_t in_deinit[1] = { 0 };
+        remote_arg_t pra[1] = { { .buf = { in_deinit, sizeof(in_deinit) } } };
+        (void)ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 4, 1, 0, 0, 0), pra);
+    }
+    if (ctx->handle && ctx->rpc_close) {
+        (void)ctx->rpc_close(ctx->handle);
+    }
+    ctx->handle = 0;
+    ctx->sysmon_inited = false;
+    ctx->primed = false;
+    ctx->consecutive_rpc_errs = 0;
 }
 
 static bool init_fastrpc_sysmon(hexrt_sysmon_t *ctx) {
@@ -228,75 +403,98 @@ static bool init_fastrpc_sysmon(hexrt_sysmon_t *ctx) {
      * slot 0 has >=512MB contiguous IOVA, slot 1 has only 256MB, slots 2+ have >=1024MB.
      * If a long-lived monitor takes slot 0, the next LLM/NPU workload lands on slot 1 and
      * fails fastrpc_mmap(>256MB). Briefly holding slot 0 in a short-lived helper child
-     * parks sysmonquery (which needs 0 DMA IOVA) onto slot 1 and frees slot 0 immediately. */
+     * parks sysmonquery (which needs 0 DMA IOVA) onto slot 1 and frees slot 0 immediately.
+     * Only fork before libcdsprpc.so has ever been loaded in this process. */
     int p2c[2] = { -1, -1 };
     int c2p[2] = { -1, -1 };
     pid_t dodge_pid = -1;
-    if (pipe(p2c) == 0 && pipe(c2p) == 0) {
-        dodge_pid = fork();
-        if (dodge_pid == 0) {
-            close(p2c[1]);
-            close(c2p[0]);
-            void *dl = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
-            if (!dl) dl = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
-            remote_handle64_t ch = 0;
-            fn_remote_handle64_open c_open = NULL;
-            fn_remote_handle64_close c_close = NULL;
-            if (dl) {
-                void *so = dlsym(dl, "remote_handle64_open");
-                void *sc = dlsym(dl, "remote_handle64_close");
-                memcpy(&c_open, &so, sizeof(so));
-                memcpy(&c_close, &sc, sizeof(sc));
-                if (c_open) (void)c_open(uri, &ch);
+    if (!ctx->dl_handle && pipe(p2c) == 0) {
+        if (pipe(c2p) == 0) {
+            dodge_pid = fork();
+            if (dodge_pid == 0) {
+                signal(SIGPIPE, SIG_IGN);
+                if (ctx->leader_lock_fd >= 0) close(ctx->leader_lock_fd);
+                close(p2c[1]);
+                close(c2p[0]);
+                void *dl = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
+                if (!dl) dl = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
+                remote_handle64_t ch = 0;
+                fn_remote_handle64_open c_open = NULL;
+                fn_remote_handle64_close c_close = NULL;
+                if (dl) {
+                    void *so = dlsym(dl, "remote_handle64_open");
+                    void *sc = dlsym(dl, "remote_handle64_close");
+                    memcpy(&c_open, &so, sizeof(so));
+                    memcpy(&c_close, &sc, sizeof(sc));
+                    if (c_open) (void)c_open(uri, &ch);
+                }
+                char sig = 1;
+                ssize_t w = write(c2p[1], &sig, 1);
+                (void)w;
+                /* Wait for parent to close p2c[1] (EOF/POLLHUP) or bounded hold timeout. */
+                poll_fd_bounded(p2c[0], HEXRT_DODGE_HOLD_MS);
+                close(p2c[0]);
+                close(c2p[1]);
+                if (ch && c_close) c_close(ch);
+                if (dl) dlclose(dl);
+                _exit(0);
+            } else if (dodge_pid > 0) {
+                close(p2c[0]); p2c[0] = -1;
+                close(c2p[1]); c2p[1] = -1;
+                poll_fd_bounded(c2p[0], HEXRT_DODGE_READY_MS);
+            } else {
+                close(p2c[0]); close(p2c[1]);
+                close(c2p[0]); close(c2p[1]);
+                p2c[0] = p2c[1] = c2p[0] = c2p[1] = -1;
             }
-            char sig = 1;
-            ssize_t w = write(c2p[1], &sig, 1);
-            (void)w;
-            ssize_t r = read(p2c[0], &sig, 1);
-            (void)r;
-            if (ch && c_close) c_close(ch);
-            if (dl) dlclose(dl);
-            _exit(0);
-        } else if (dodge_pid > 0) {
-            close(p2c[0]);
-            close(c2p[1]);
-            char sig = 0;
-            ssize_t r = read(c2p[0], &sig, 1);
-            (void)r;
         } else {
             close(p2c[0]); close(p2c[1]);
-            close(c2p[0]); close(c2p[1]);
-            p2c[1] = c2p[0] = -1;
+            p2c[0] = p2c[1] = -1;
         }
     }
 
-    ctx->dl_handle = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
-    if (!ctx->dl_handle) ctx->dl_handle = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
+    if (!ctx->dl_handle) {
+        ctx->dl_handle = dlopen("libcdsprpc.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (!ctx->dl_handle) ctx->dl_handle = dlopen("libcdsprpc.so", RTLD_LAZY | RTLD_LOCAL);
+        if (ctx->dl_handle) {
+            void *s_open   = dlsym(ctx->dl_handle, "remote_handle64_open");
+            void *s_invoke = dlsym(ctx->dl_handle, "remote_handle64_invoke");
+            void *s_close  = dlsym(ctx->dl_handle, "remote_handle64_close");
+            memcpy(&ctx->rpc_open, &s_open, sizeof(s_open));
+            memcpy(&ctx->rpc_invoke, &s_invoke, sizeof(s_invoke));
+            memcpy(&ctx->rpc_close, &s_close, sizeof(s_close));
+        }
+    }
 
     bool opened = false;
-    if (ctx->dl_handle) {
-        void *s_open   = dlsym(ctx->dl_handle, "remote_handle64_open");
-        void *s_invoke = dlsym(ctx->dl_handle, "remote_handle64_invoke");
-        void *s_close  = dlsym(ctx->dl_handle, "remote_handle64_close");
-        memcpy(&ctx->rpc_open, &s_open, sizeof(s_open));
-        memcpy(&ctx->rpc_invoke, &s_invoke, sizeof(s_invoke));
-        memcpy(&ctx->rpc_close, &s_close, sizeof(s_close));
-        if (ctx->rpc_open && ctx->rpc_invoke && ctx->rpc_close) {
-            if (ctx->rpc_open(uri, &ctx->handle) == 0) {
-                opened = true;
-            } else {
-                ctx->handle = 0;
-            }
+    if (ctx->rpc_open && ctx->rpc_invoke && ctx->rpc_close) {
+        if (ctx->rpc_open(uri, &ctx->handle) == 0) {
+            opened = true;
+        } else {
+            ctx->handle = 0;
         }
     }
 
-    if (dodge_pid > 0) {
-        char sig = 1;
-        ssize_t w = write(p2c[1], &sig, 1);
-        (void)w;
-        waitpid(dodge_pid, NULL, 0);
+    if (p2c[1] >= 0) {
         close(p2c[1]);
+        p2c[1] = -1;
+    }
+    if (c2p[0] >= 0) {
         close(c2p[0]);
+        c2p[0] = -1;
+    }
+    if (dodge_pid > 0) {
+        reap_child_bounded(dodge_pid, HEXRT_DODGE_REAP_MS);
+    }
+
+    /* When only 1 CDSP context bank is free, dodge_pid temporarily held it and caused
+     * the parent open above to fail with 0x8000054d. Retry directly now that dodge_pid exited. */
+    if (!opened && dodge_pid > 0 && ctx->rpc_open && ctx->rpc_invoke && ctx->rpc_close) {
+        if (ctx->rpc_open(uri, &ctx->handle) == 0) {
+            opened = true;
+        } else {
+            ctx->handle = 0;
+        }
     }
 
     if (!opened) return false;
@@ -310,6 +508,7 @@ static bool init_fastrpc_sysmon(hexrt_sysmon_t *ctx) {
     }
 
     ctx->sysmon_inited = true;
+    ctx->consecutive_rpc_errs = 0;
 
     /* Perform one priming query so firmware initializes its delta window
      * (sample 0 always returns clk=1 and a stale startup utilization sentinel). */
@@ -328,11 +527,21 @@ static bool init_fastrpc_sysmon(hexrt_sysmon_t *ctx) {
     return true;
 }
 
+static bool try_become_leader(hexrt_sysmon_t *ctx) {
+    if (!try_acquire_leader_lock(ctx)) return false;
+    if (init_fastrpc_sysmon(ctx)) return true;
+
+    release_leader_lock(ctx, false);
+    ctx->next_retry_us = monotonic_us() + HEXRT_SYSMON_RETRY_US;
+    return false;
+}
+
 hexrt_sysmon_t *hexrt_sysmon_open(void) {
     hexrt_sysmon_t *ctx = (hexrt_sysmon_t *)calloc(1, sizeof(*ctx));
     if (!ctx) return NULL;
     discover_sysfs(ctx);
-    init_fastrpc_sysmon(ctx);
+    init_cache_paths(ctx);
+    try_become_leader(ctx);
     return ctx;
 }
 
@@ -404,7 +613,8 @@ int hexrt_sysmon_read(hexrt_sysmon_t *ctx, hexrt_sysmon_sample_t *out) {
         out->battery_capacity = (int)cap;
     }
 
-    /* Live FastRPC sysmonquery telemetry */
+    /* Live FastRPC sysmonquery telemetry (single leader publishes to shared cache;
+     * followers read the fresh sample using 0 CDSP slots and promote if leader exits). */
     if (ctx->sysmon_inited && ctx->handle) {
         u32f_t prof[64];
         memset(prof, 0, sizeof(prof));
@@ -417,6 +627,7 @@ int hexrt_sysmon_read(hexrt_sysmon_t *ctx, hexrt_sysmon_sample_t *out) {
         };
         int rc = ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 3, 1, 2, 0, 0), pra_get);
         if (rc == 0 && no_metrics >= 5) {
+            ctx->consecutive_rpc_errs = 0;
             /* If clk <= 1, firmware hasn't completed first delta window yet; return 0% busy */
             if (prof[1].u <= 1u) {
                 out->sysmon_active = true;
@@ -431,6 +642,29 @@ int hexrt_sysmon_read(hexrt_sysmon_t *ctx, hexrt_sysmon_sample_t *out) {
                 out->raw_metric2   = prof[2].u;
                 out->hvx_busy_pct  = clamp_pct(prof[3].f);
                 out->hmx_busy_pct  = clamp_pct(prof[4].f);
+                write_cache_sample(ctx, out);
+            }
+        } else {
+            ctx->consecutive_rpc_errs++;
+            if (ctx->consecutive_rpc_errs >= 2) {
+                /* CDSP or cdsprpcd likely reset; tear down so we reconnect cleanly. */
+                close_fastrpc_session(ctx);
+                release_leader_lock(ctx, true);
+                ctx->next_retry_us = out->timestamp_us + HEXRT_SYSMON_RETRY_US;
+            }
+        }
+    } else {
+        hexrt_sysmon_cache_t cached;
+        if (read_cache_sample(ctx, out->timestamp_us, &cached)) {
+            out->sysmon_active = true;
+            out->npu_busy_pct  = clamp_pct(cached.npu_busy_pct);
+            out->hvx_busy_pct  = clamp_pct(cached.hvx_busy_pct);
+            out->hmx_busy_pct  = clamp_pct(cached.hmx_busy_pct);
+            out->cdsp_clk_khz  = cached.cdsp_clk_khz;
+            out->raw_metric2   = cached.raw_metric2;
+        } else if (out->timestamp_us >= ctx->next_retry_us) {
+            if (try_become_leader(ctx)) {
+                out->sysmon_active = true;
             }
         }
     }
@@ -445,14 +679,8 @@ const char *hexrt_sysmon_device_name(const hexrt_sysmon_t *ctx) {
 
 void hexrt_sysmon_close(hexrt_sysmon_t *ctx) {
     if (!ctx) return;
-    if (ctx->sysmon_inited && ctx->handle && ctx->rpc_invoke) {
-        uint32_t in_deinit[1] = { 0 };
-        remote_arg_t pra[1] = { { .buf = { in_deinit, sizeof(in_deinit) } } };
-        ctx->rpc_invoke(ctx->handle, HEX_REMOTE_SCALARS_MAKEX(0, 4, 1, 0, 0, 0), pra);
-    }
-    if (ctx->handle && ctx->rpc_close) {
-        ctx->rpc_close(ctx->handle);
-    }
+    close_fastrpc_session(ctx);
+    release_leader_lock(ctx, true);
     if (ctx->dl_handle) {
         dlclose(ctx->dl_handle);
     }
