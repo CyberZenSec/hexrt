@@ -561,11 +561,11 @@ std::string Runtime::generate(const std::vector<int32_t> &prompt_tokens,
     std::vector<int32_t> history = prompt_tokens;
     gs.prompt_tokens = (int)prompt_tokens.size();
 
-    /* 1. Prefill prompt in chunks of <= 32 tokens (only compute lm_head on the very last prompt token!) */
+    /* 1. Prefill prompt in chunks of <= 64 tokens (matches HMX W8A8 64-row native tile!) */
     auto t_pf0 = Clock::now();
     uint32_t pos = start_pos;
     const float *logits = nullptr;
-    const uint32_t chunk_sz = 32;
+    const uint32_t chunk_sz = 64;
     for (size_t off = 0; off < prompt_tokens.size(); off += chunk_sz) {
         uint32_t n = (uint32_t)std::min<size_t>(chunk_sz, prompt_tokens.size() - off);
         bool is_last = (off + n == prompt_tokens.size());

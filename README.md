@@ -10,14 +10,15 @@ Built and hardware-verified on **HP OmniBook 5 Laptop 14-he0xxx** (Qualcomm Snap
 
 ### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit Hexagon v73 LLM Runtime (Zero QAIRT)
 
-A **76 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB` packed across 11 DMA-BUF banks) end-to-end on HVX `vlut16`:
+A **129 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB` packed across 11 DMA-BUF banks) end-to-end with **bare-metal HMX W8A8 batched prefill** (automatic dual-issue HVX `vrmpy` fallback) and **4-thread HVX `vlut16` DMA-pipelined decode**:
 
-- **38.99 tok/s** decode (`24.98 ms/tok` DSP, `34.2 GB/s` effective BW), **61.6 tok/s** prefill, **216 ms** warm load (re-verified 2026-12-26 on `X1P-42-100` HTP v73)
+- **857.9 tok/s** prefill (`--pp 64`, `74.6 ms`), **668.5 tok/s** (`--pp 256`), **504.4 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles)
+- **57.9–58.7 tok/s** M=1 decode (`16.6 ms/tok` DSP, `51.5 GB/s` effective BW; **53.6 tok/s** at seq 256–384), **216 ms** warm load (3-run verified 2026-12-27 on `X1P-42-100` HTP v73)
 - Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, plus ternary/2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py`)
 - Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`)
 
 ```bash
-# 1. Build host tools + 76 KB bare-metal Hexagon v73 skels
+# 1. Build host tools + 129 KB bare-metal Hexagon v73 skels
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc)"
 ./skel/build_skel.sh
 
@@ -70,7 +71,7 @@ hex-npu-sleep-guard --list
 | **5** | Hexagon Whisper ASR, Captions, Omacut & Diffusion | `patches/whisper-cpp-hexagon-htp.patch`, `tools/hex-asr-server.py`, `hex-captions.py`, `hex-omacut.py` | Patched `whisper.cpp` on `HTP0`: `68.9 ms` encode (`4.37x` vs CPU); `24.5–26.7 TOPS` Diffusion UNet |
 | **6** | `CdspBigBankGuard` & Dev Daemons | `tools/hex-bank-run.py`, `hex-hetero-moe.py`, `hex-indexd.py`, `hex-ocr.py`, `services/hex-fim.service` | `3,299 chunks/sec` semantic code indexer; `4,327 t/s` (0.8B) / `3,104 t/s` (2B) prefill via `CdspBigBankGuard` |
 | **7** | Full-Duplex Hexagon HTP v73 Voice Stack (Parakeet TDT 0.6B v3 + Kokoro-82M) | `patches/whisper-cpp-parakeet-hexagon-htp.patch`, `src/asr/hex_parakeet_daemon.cpp`, `src/asr/export_kokoro_htp.py`, `tools/hex-tts.py`, `tools/hex-voice.py` | **Parakeet TDT 0.6B v3 (`q4_0`) 100% on `HTP0`**: `122.4 ms` median across 40 LibriSpeech clips (`2.55%` WER, `5.5 core-ms/s` CPU); Kokoro HiFi-GAN vocoder on HTP v73 (`63.9 ms` / 1.6 s chunk) |
-| **8** | `hex-llm v2` Bare-Metal 1.58-Bit / 2-Bit HVX LLM Runtime | `skel/hexrt_llm_skel.c`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp` | **38.99 tok/s** M=1 decode, **61.6 tok/s** prefill, **216 ms** warm load on `BitNet-b1.58-2B-4T` (`76 KB` skel, zero QAIRT) |
+| **8** | `hex-llm v2` Bare-Metal 1.58-Bit / 2-Bit HMX+HVX LLM Runtime | `skel/hexrt_llm_skel.c`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp` | **857.9 tok/s** `--pp 64` / **668.5 tok/s** `--pp 256` HMX W8A8 prefill, **57.9–58.7 tok/s** M=1 decode (**53.6 tok/s** at seq 256–384), **216 ms** warm load on `BitNet-b1.58-2B-4T` (`129 KB` skel, zero QAIRT) |
 
 ## Build & Test
 

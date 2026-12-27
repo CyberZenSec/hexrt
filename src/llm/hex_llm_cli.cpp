@@ -162,12 +162,21 @@ int main(int argc, char **argv) {
         hexrt_llm_fwd_stats_t pp_st{};
         uint32_t pos = 0;
         const float *logits = nullptr;
-        for (int off = 0; off < pp_tokens; off += 32) {
-            uint32_t n = (uint32_t)std::min(32, pp_tokens - off);
+        for (int off = 0; off < pp_tokens; off += 64) {
+            uint32_t n = (uint32_t)std::min(64, pp_tokens - off);
             bool last = (off + (int)n == pp_tokens);
             hexrt_llm_fwd_stats_t s{};
             logits = rt.forward_tokens(ptoks.data() + off, n, pos, last, &s);
-            pp_st.t_total_us += s.t_total_us;
+            if (!logits && last) return 1;
+            pp_st.t_total_us  += s.t_total_us;
+            pp_st.t_embd_us   += s.t_embd_us;
+            pp_st.t_gemv_us   += s.t_gemv_us;
+            pp_st.t_lut_us    += s.t_lut_us;
+            pp_st.t_norm_us   += s.t_norm_us;
+            pp_st.t_rope_us   += s.t_rope_us;
+            pp_st.t_attn_us   += s.t_attn_us;
+            pp_st.t_ffn_us    += s.t_ffn_us;
+            pp_st.t_lmhead_us += s.t_lmhead_us;
             pos += n;
         }
         double pp_ms  = ms_since(t_pp0);
@@ -207,6 +216,16 @@ int main(int argc, char **argv) {
                     rt.header().model_name, rt.hwinfo().arch_version);
         std::printf("===============================================================================\n");
         print_dsp_breakdown(gs, rt.total_weight_bytes());
+        std::fprintf(stderr,
+            "  PP/tok:  gemm=%.2fms | attn=%.2fms | norm=%.2fms | rope=%.2fms | ffn=%.2fms | lm=%.2fms | embd=%.2fms | tot=%.2fms\n",
+            (pp_st.t_gemv_us   / 1000.0) / pp_tokens,
+            (pp_st.t_attn_us   / 1000.0) / pp_tokens,
+            (pp_st.t_norm_us   / 1000.0) / pp_tokens,
+            (pp_st.t_rope_us   / 1000.0) / pp_tokens,
+            (pp_st.t_ffn_us    / 1000.0) / pp_tokens,
+            (pp_st.t_lmhead_us / 1000.0) / pp_tokens,
+            (pp_st.t_embd_us   / 1000.0) / pp_tokens,
+            (pp_st.t_total_us  / 1000.0) / pp_tokens);
         return 0;
     }
 
