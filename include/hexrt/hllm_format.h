@@ -22,10 +22,11 @@ enum hllm_arch {
 };
 
 enum hllm_dtype {
-    HLLM_DTYPE_F32       = 0, /* float32 */
-    HLLM_DTYPE_F16       = 1, /* IEEE fp16 */
-    HLLM_DTYPE_Q8_HVX32  = 2, /* int8 [N/32, K/4, 128] vrmpy coalesced */
-    HLLM_DTYPE_W2_HVX128 = 3, /* uint8 [N/128, K/4, 128] vlut16 2-bit coalesced */
+    HLLM_DTYPE_F32         = 0, /* float32 */
+    HLLM_DTYPE_F16         = 1, /* IEEE fp16 */
+    HLLM_DTYPE_Q8_HVX32    = 2, /* int8 [N/32, K/4, 128] vrmpy coalesced */
+    HLLM_DTYPE_W2_HVX128   = 3, /* uint8 [N/128, K/4, 128] vlut16 2-bit coalesced */
+    HLLM_DTYPE_Q4_0_HVX128 = 4, /* block-32 Q4_0 [N/128, K/32, 2560B] (16B/row nibbles + f32 scales inline) */
 };
 
 enum hllm_tok_type {

@@ -162,6 +162,46 @@ void cpu_gqa_attn(const float *q, const float *k_seq, const float *v_seq, float 
     }
 }
 
+void cpu_q4_gemv(const uint8_t *w, const float *x, float *y, uint32_t N, uint32_t K, bool add) {
+    const uint32_t n_nb = N / 128, n_kt = K / 32;
+    const size_t tile_bytes = 2560;
+    std::vector<int8_t> qa(K);
+    std::vector<float> qas(n_kt);
+    for (uint32_t kt = 0; kt < n_kt; kt++) {
+        float am = 0.0f;
+        for (uint32_t c = 0; c < 32; c++) am = std::max(am, std::fabs(x[kt * 32 + c]));
+        qas[kt] = (am > 1e-8f) ? (am / 127.0f) : 0.0f;
+        float inv = (am > 1e-8f) ? (127.0f / am) : 0.0f;
+        for (uint32_t c = 0; c < 32; c++) {
+            int q = (int)std::lrint(std::max(-127.0f, std::min(127.0f, x[kt * 32 + c] * inv)));
+            qa[kt * 32 + c] = (int8_t)q;
+        }
+    }
+    if (!add) std::fill(y, y + N, 0.0f);
+    for (uint32_t nb = 0; nb < n_nb; nb++) {
+        for (uint32_t kt = 0; kt < n_kt; kt++) {
+            const uint8_t *tile = w + ((size_t)nb * n_kt + kt) * tile_bytes;
+            const float *sc = reinterpret_cast<const float *>(tile + 2048);
+            for (uint32_t sb = 0; sb < 4; sb++) {
+                for (uint32_t r = 0; r < 32; r++) {
+                    int32_t acc = 0;
+                    for (uint32_t g = 0; g < 4; g++) {
+                        const uint8_t *vp = tile + (sb * 4 + g) * 128 + r * 4;
+                        for (uint32_t c = 0; c < 4; c++) {
+                            int u_lo = (int)(vp[c] & 0x0Fu) - 8;
+                            int u_hi = (int)(vp[c] >> 4) - 8;
+                            acc += u_lo * (int)qa[kt * 32 + g * 8 + c];
+                            acc += u_hi * (int)qa[kt * 32 + g * 8 + 4 + c];
+                        }
+                    }
+                    uint32_t row = nb * 128 + sb * 32 + r;
+                    y[row] += (float)acc * sc[sb * 32 + r] * qas[kt];
+                }
+            }
+        }
+    }
+}
+
 void build_rope_table(float *tbl, uint32_t max_seq, uint32_t head_dim, float theta) {
     uint32_t half = head_dim / 2;
     for (uint32_t pos = 0; pos < max_seq; pos++) {
@@ -380,6 +420,75 @@ int main() {
         std::printf("[6] HVX Q8_0 vrmpy GEMV (%ux%u): max_abs_err=%.2e | dsp=%llu us (%.1f GB/s) [%s]\n",
                     N, K, diff, (unsigned long long)st.dsp_us, gbps, diff < 5e-3f ? "PASS" : "FAIL");
         if (diff >= 5e-3f) return 1;
+    }
+
+    /* 6b. HVX Block-32 Q4_0 (W4A8) GEMV + Residual Add (6912x2560) */
+    {
+        const uint32_t N = 6912, K = 2560;
+        const uint32_t n_nb = N / 128, n_kt = K / 32;
+        const size_t tile_bytes = 2560;
+        std::vector<uint8_t> W(n_nb * n_kt * tile_bytes, 0);
+        std::vector<float> act(K), y_init(N), y_cpu(N), y_dsp(N);
+        for (auto &v : act) v = rng.next_f32(-2.0f, 2.0f);
+        for (auto &v : y_init) v = rng.next_f32(-1.0f, 1.0f);
+
+        for (uint32_t nb = 0; nb < n_nb; nb++) {
+            for (uint32_t kt = 0; kt < n_kt; kt++) {
+                uint8_t *tile = W.data() + ((size_t)nb * n_kt + kt) * tile_bytes;
+                for (size_t i = 0; i < 2048; i++) tile[i] = (uint8_t)(rng.next_u32() >> 24);
+                float *sc = reinterpret_cast<float *>(tile + 2048);
+                for (uint32_t r = 0; r < 128; r++) sc[r] = rng.next_f32(0.01f, 0.2f);
+            }
+        }
+
+        std::vector<int8_t> qa(K);
+        std::vector<float> qas(n_kt);
+        for (uint32_t kt = 0; kt < n_kt; kt++) {
+            float am = 0.0f;
+            for (uint32_t c = 0; c < 32; c++) am = std::max(am, std::fabs(act[kt * 32 + c]));
+            qas[kt] = (am > 1e-8f) ? (am / 127.0f) : 0.0f;
+            float inv = (am > 1e-8f) ? (127.0f / am) : 0.0f;
+            for (uint32_t c = 0; c < 32; c++) {
+                int q = (int)std::lrint(std::max(-127.0f, std::min(127.0f, act[kt * 32 + c] * inv)));
+                qa[kt * 32 + c] = (int8_t)q;
+            }
+        }
+        y_cpu = y_init;
+        for (uint32_t nb = 0; nb < n_nb; nb++) {
+            for (uint32_t kt = 0; kt < n_kt; kt++) {
+                const uint8_t *tile = W.data() + ((size_t)nb * n_kt + kt) * tile_bytes;
+                const float *sc = reinterpret_cast<const float *>(tile + 2048);
+                for (uint32_t sb = 0; sb < 4; sb++) {
+                    for (uint32_t r = 0; r < 32; r++) {
+                        int32_t acc = 0;
+                        for (uint32_t g = 0; g < 4; g++) {
+                            const uint8_t *vp = tile + (sb * 4 + g) * 128 + r * 4;
+                            for (uint32_t c = 0; c < 4; c++) {
+                                int u_lo = (int)(vp[c] & 0x0Fu) - 8;
+                                int u_hi = (int)(vp[c] >> 4) - 8;
+                                acc += u_lo * (int)qa[kt * 32 + g * 8 + c];
+                                acc += u_hi * (int)qa[kt * 32 + g * 8 + 4 + c];
+                            }
+                        }
+                        y_cpu[nb * 128 + sb * 32 + r] += (float)acc * (sc[sb * 32 + r] * qas[kt]);
+                    }
+                }
+            }
+        }
+
+        hexrt_llm_test_params_t p{ HEXRT_LLM_TEST_Q4_GEMV_F32, N, K, 0, 1, 4, 0.0f, 0.0f };
+        hexrt_llm_test_stats_t st{};
+        if (run_test_op(p, W.data(), W.size(), act.data(), act.size() * 4, y_init.data(), y_init.size() * 4,
+                        y_dsp.data(), y_dsp.size() * 4, st) != 0) {
+            std::fprintf(stderr, "FAIL: Q4_GEMV invoke\n"); return 1;
+        }
+        float diff = max_abs_diff(y_dsp, y_cpu);
+        double cos = cosine_sim(y_dsp.data(), y_cpu.data(), N);
+        double gbps = (double)W.size() / ((double)st.dsp_us * 1e3);
+        std::printf("[6b] HVX Q4_0 W4A8 GEMV+Residual (6912x2560): max_abs_err=%.2e | cos=%.6f | quant=%llu us | dsp=%llu us (%.1f GB/s) [%s]\n",
+                    diff, cos, (unsigned long long)st.aux_us, (unsigned long long)st.dsp_us, gbps,
+                    (diff < 5e-3f && cos > 0.99999) ? "PASS" : "FAIL");
+        if (diff >= 5e-3f || cos <= 0.99999) return 1;
     }
 
     /* 7. HVX GQA Attention over Shuffled FP16 KV Cache */
@@ -635,6 +744,178 @@ int main() {
         }
 
         (void)hidden_out;
+
+        /* 9. Full 2-layer persistent Q4_0 (W4A8) SwiGLU Transformer (6-tok batched prefill + M=1 decode) */
+        {
+            hexrt_buf_sync_begin(&bank0, HEXRT_SYNC_WRITE);
+            hexrt_buf_sync_begin(&bank1, HEXRT_SYNC_WRITE);
+            off0 = 0;
+            off1 = 0;
+
+            hexrt_llm_model_cfg_t qcfg{};
+            qcfg.vocab_size      = V;
+            qcfg.d_model         = D;
+            qcfg.n_layers        = NL;
+            qcfg.n_heads         = NH;
+            qcfg.n_kv_heads      = NKV;
+            qcfg.head_dim        = HD;
+            qcfg.d_ff            = DFF;
+            qcfg.max_seq         = MAXSEQ;
+            qcfg.flags           = HEXRT_LLM_FLAG_WEIGHTS_Q4_0 | HEXRT_LLM_FLAG_TIED_EMBD;
+            qcfg.n_threads       = 4;
+            qcfg.rope_theta      = 500000.0f;
+            qcfg.rms_norm_eps    = 1e-5f;
+            qcfg.n_embd_shards   = 1;
+            qcfg.n_lmhead_shards = 1;
+            qcfg.embd_shard_rows[0] = qcfg.lmhead_shard_rows[0] = V;
+
+            int8_t *qemb_w = (int8_t *)alloc0((size_t)V * D, qcfg.tok_embd[0]);
+            float  *qemb_s = (float  *)alloc0((size_t)V * 4, qcfg.tok_embd_scales[0]);
+            qcfg.lm_head[0]        = qcfg.tok_embd[0];
+            qcfg.lm_head_scales[0] = qcfg.tok_embd_scales[0];
+            for (size_t i = 0; i < (size_t)V * D; i++) qemb_w[i] = (int8_t)((int)(rng.next_u32() >> 24) - 128);
+            for (uint32_t i = 0; i < V; i++) qemb_s[i] = rng.next_f32(0.002f, 0.008f);
+
+            float *qout_norm   = (float *)alloc0(D * 4, qcfg.output_norm);
+            float *qlogits_out = (float *)alloc0(V * 4, qcfg.logits_out);
+            float *qhidden_out = (float *)alloc0(D * 4, qcfg.hidden_out);
+            float *qrope_tbl   = (float *)alloc0((size_t)MAXSEQ * HD * 4, qcfg.rope_cos_sin);
+            for (uint32_t i = 0; i < D; i++) qout_norm[i] = rng.next_f32(0.7f, 1.3f);
+            build_rope_table(qrope_tbl, MAXSEQ, HD, qcfg.rope_theta);
+
+            struct Q4CpuLayer {
+                float *an, *fn;
+                uint8_t *wq, *wk, *wv, *wo, *wg, *wu, *wd;
+                std::vector<float> k_cache, v_cache;
+            };
+            std::vector<Q4CpuLayer> qcl(NL);
+            std::vector<hexrt_llm_layer_desc_t> qdescs(NL);
+            auto fill_q4 = [&](uint32_t N, uint32_t K, hexrt_llm_buf_ref_t &ref) -> uint8_t * {
+                const uint32_t n_nb = N / 128, n_kt = K / 32;
+                uint8_t *dst = (uint8_t *)alloc0((size_t)n_nb * n_kt * 2560, ref);
+                for (uint32_t nb = 0; nb < n_nb; nb++) {
+                    for (uint32_t kt = 0; kt < n_kt; kt++) {
+                        uint8_t *tile = dst + ((size_t)nb * n_kt + kt) * 2560;
+                        for (size_t i = 0; i < 2048; i++) tile[i] = (uint8_t)(rng.next_u32() >> 24);
+                        float *sc = reinterpret_cast<float *>(tile + 2048);
+                        for (uint32_t r = 0; r < 128; r++) sc[r] = rng.next_f32(0.005f, 0.02f);
+                    }
+                }
+                return dst;
+            };
+
+            for (uint32_t il = 0; il < NL; il++) {
+                auto &d = qdescs[il];
+                auto &L = qcl[il];
+                d.attn_sub_norm = d.ffn_sub_norm = { HEXRT_LLM_BUF_NONE, 0 };
+                d.sq = d.sk = d.sv = d.so = d.sgate = d.sup = d.sdown = { HEXRT_LLM_BUF_NONE, 0 };
+                d.bq = d.bk = d.bv = d.q_norm = d.k_norm = { HEXRT_LLM_BUF_NONE, 0 };
+
+                L.an = (float *)alloc0(D * 4, d.attn_norm);
+                L.fn = (float *)alloc0(D * 4, d.ffn_norm);
+                for (uint32_t i = 0; i < D; i++) { L.an[i] = rng.next_f32(0.8f, 1.2f); L.fn[i] = rng.next_f32(0.8f, 1.2f); }
+
+                L.wq = fill_q4(QDIM,  D,    d.wq);
+                L.wk = fill_q4(KVDIM, D,    d.wk);
+                L.wv = fill_q4(KVDIM, D,    d.wv);
+                L.wo = fill_q4(D,     QDIM, d.wo);
+                L.wg = fill_q4(DFF,   D,    d.wgate);
+                L.wu = fill_q4(DFF,   D,    d.wup);
+                L.wd = fill_q4(D,     DFF,  d.wdown);
+
+                alloc1((size_t)MAXSEQ * KVDIM * 2, d.k_cache);
+                alloc1((size_t)MAXSEQ * KVDIM * 2, d.v_cache);
+                L.k_cache.assign((size_t)MAXSEQ * KVDIM, 0.0f);
+                L.v_cache.assign((size_t)MAXSEQ * KVDIM, 0.0f);
+            }
+
+            hexrt_buf_sync_end(&bank0, HEXRT_SYNC_WRITE);
+            hexrt_buf_sync_end(&bank1, HEXRT_SYNC_WRITE);
+
+            {
+                remote_arg pra[2]{};
+                pra[0].buf = { &qcfg, sizeof(qcfg) };
+                pra[1].buf = { qdescs.data(), qdescs.size() * sizeof(hexrt_llm_layer_desc_t) };
+                int rc = h_invoke(h, scalars_make(HEXRT_LLM_METHOD_INIT_MODEL, 2, 0), pra);
+                if (rc != 0) { std::fprintf(stderr, "FAIL: Q4_0 INIT_MODEL rc=0x%x\n", rc); return 1; }
+            }
+
+            const int32_t qseq_toks[8] = { 13, 177, 42, 301, 88, 499, 211, 7 };
+            std::vector<std::vector<float>> qcpu_logits(8, std::vector<float>(V));
+            auto cpu_q4_step = [&](int32_t tok, uint32_t pos, std::vector<float> &out_l) {
+                std::vector<float> x(D), xn(D), q(QDIM), k(KVDIM), v(KVDIM), aout(QDIM), g(DFF), u(DFF);
+                uint32_t row = (uint32_t)tok, nb = row / 32, lane = row % 32, K4 = D / 4;
+                for (uint32_t kg = 0; kg < K4; kg++) {
+                    const int8_t *q4 = qemb_w + (size_t)(nb * K4 + kg) * 128 + lane * 4;
+                    for (int j = 0; j < 4; j++) x[4 * kg + j] = (float)q4[j] * qemb_s[row];
+                }
+                const float *rp = qrope_tbl + (size_t)pos * HD;
+                for (uint32_t il = 0; il < NL; il++) {
+                    auto &L = qcl[il];
+                    cpu_rmsnorm(x.data(), L.an, xn.data(), D, qcfg.rms_norm_eps);
+                    cpu_q4_gemv(L.wq, xn.data(), q.data(), QDIM,  D, false);
+                    cpu_q4_gemv(L.wk, xn.data(), k.data(), KVDIM, D, false);
+                    cpu_q4_gemv(L.wv, xn.data(), v.data(), KVDIM, D, false);
+                    cpu_rope(q.data(), rp, NH,  HD, false);
+                    cpu_rope(k.data(), rp, NKV, HD, false);
+                    std::memcpy(L.k_cache.data() + (size_t)pos * KVDIM, k.data(), KVDIM * 4);
+                    std::memcpy(L.v_cache.data() + (size_t)pos * KVDIM, v.data(), KVDIM * 4);
+                    cpu_gqa_attn(q.data(), L.k_cache.data(), L.v_cache.data(), aout.data(), NH, NKV, HD, pos + 1);
+                    cpu_q4_gemv(L.wo, aout.data(), x.data(), D, QDIM, true);
+
+                    cpu_rmsnorm(x.data(), L.fn, xn.data(), D, qcfg.rms_norm_eps);
+                    cpu_q4_gemv(L.wg, xn.data(), g.data(), DFF, D, false);
+                    cpu_q4_gemv(L.wu, xn.data(), u.data(), DFF, D, false);
+                    for (uint32_t i = 0; i < DFF; i++) {
+                        float sg = 1.0f / (1.0f + std::exp(-g[i]));
+                        g[i] = g[i] * sg * u[i];
+                    }
+                    cpu_q4_gemv(L.wd, g.data(), x.data(), D, DFF, true);
+                }
+                cpu_rmsnorm(x.data(), qout_norm, xn.data(), D, qcfg.rms_norm_eps);
+                cpu_q8_gemv(qemb_w, qemb_s, xn.data(), out_l.data(), V, D);
+            };
+            for (uint32_t t = 0; t < 8; t++) cpu_q4_step(qseq_toks[t], t, qcpu_logits[t]);
+
+            /* 6-token batched prefill exercises both the 4-token x 2-subblock unrolled loop and the 2-token tail */
+            hexrt_llm_fwd_req_t qreq{ 0, 6, 1, 4, 0, 0 };
+            hexrt_llm_fwd_stats_t qst{};
+            remote_arg qpra[3]{};
+            qpra[0].buf = { &qreq, sizeof(qreq) };
+            qpra[1].buf = { (void *)qseq_toks, 6 * sizeof(int32_t) };
+            qpra[2].buf = { &qst, sizeof(qst) };
+            if (h_invoke(h, scalars_make(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1), qpra) != 0) {
+                std::fprintf(stderr, "FAIL: Q4_0 FORWARD_TOKENS prefill\n"); return 1;
+            }
+            hexrt_buf_sync_begin(&bank0, HEXRT_SYNC_READ);
+            double cos5 = cosine_sim(qlogits_out, qcpu_logits[5].data(), V);
+            int cpu_arg5 = (int)(std::max_element(qcpu_logits[5].begin(), qcpu_logits[5].end()) - qcpu_logits[5].begin());
+            hexrt_buf_sync_end(&bank0, HEXRT_SYNC_READ);
+            std::printf("[9a] 1-Kick 6-Token Prefill (2L Q4_0 W4A8, 4+2 batch): cos=%.6f | argmax dsp=%d cpu=%d | dsp=%llu us [%s]\n",
+                        cos5, qst.argmax_token, cpu_arg5, (unsigned long long)qst.t_total_us,
+                        (cos5 > 0.999 && qst.argmax_token == cpu_arg5) ? "PASS" : "FAIL");
+            if (cos5 <= 0.999 || qst.argmax_token != cpu_arg5) return 1;
+
+            for (uint32_t pos = 6; pos < 8; pos++) {
+                qreq = { pos, 1, 1, 4, 0, 0 };
+                qpra[1].buf = { (void *)&qseq_toks[pos], sizeof(int32_t) };
+                if (h_invoke(h, scalars_make(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1), qpra) != 0) {
+                    std::fprintf(stderr, "FAIL: Q4_0 FORWARD_TOKENS decode pos=%u\n", pos); return 1;
+                }
+                hexrt_buf_sync_begin(&bank0, HEXRT_SYNC_READ);
+                double c = cosine_sim(qlogits_out, qcpu_logits[pos].data(), V);
+                int cpu_arg = (int)(std::max_element(qcpu_logits[pos].begin(), qcpu_logits[pos].end()) - qcpu_logits[pos].begin());
+                hexrt_buf_sync_end(&bank0, HEXRT_SYNC_READ);
+                std::printf("[9b] 1-Kick Q4_0 Decode pos=%u: cos=%.6f | argmax dsp=%d cpu=%d | total=%llu us (gemv=%llu attn=%llu lm=%llu) [%s]\n",
+                            pos, c, qst.argmax_token, cpu_arg,
+                            (unsigned long long)qst.t_total_us, (unsigned long long)qst.t_gemv_us,
+                            (unsigned long long)qst.t_attn_us, (unsigned long long)qst.t_lmhead_us,
+                            (c > 0.999 && qst.argmax_token == cpu_arg) ? "PASS" : "FAIL");
+                if (c <= 0.999 || qst.argmax_token != cpu_arg) return 1;
+            }
+            (void)qhidden_out;
+        }
+
         hexrt_cdsp_close(&sess);
         hexrt_buf_free(&bank1);
         hexrt_buf_free(&bank0);

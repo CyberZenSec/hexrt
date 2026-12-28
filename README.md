@@ -8,26 +8,27 @@ Built and hardware-verified on **HP OmniBook 5 Laptop 14-he0xxx** (Qualcomm Snap
 
 ## Highlights & Quickstarts
 
-### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit Hexagon v73 LLM Runtime (Zero QAIRT)
+### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit / Q4_0 Hexagon v73 LLM Runtime (Zero QAIRT)
 
-A **129 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB` packed across 11 DMA-BUF banks) end-to-end with **bare-metal HMX W8A8 batched prefill** (automatic dual-issue HVX `vrmpy` fallback) and **4-thread HVX `vlut16` DMA-pipelined decode**:
+A **158 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB`) and native **block-32 Q4_0 (`W4A8`) GGUF models** such as **`Llama-3.2-1B-Instruct-Q4_0`** (`1.2B`, 16 layers, 128K vocab, `836.5 MiB`) end-to-end on HTP v73:
 
-- **857.9 tok/s** prefill (`--pp 64`, `74.6 ms`), **668.5 tok/s** (`--pp 256`), **504.4 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles)
-- **57.9–58.7 tok/s** M=1 decode (`16.6 ms/tok` DSP, `51.5 GB/s` effective BW; **53.6 tok/s** at seq 256–384), **216 ms** warm load (3-run verified 2026-12-27 on `X1P-42-100` HTP v73)
-- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, plus ternary/2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py` & `tools/hex-llm-prepare.py`)
-- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`) with `--api-key-file` Bearer auth, multi-turn KV prefix caching (`7.8x` prefill speedup, bit-exact parity), `4096` native context, SSE `usage` reporting, fast `SIGTERM` shutdown, and a hardened rootless ARM64 container (`containers/hex-llm/Containerfile`, `194 MB`) ready for `omarchy-local-ai`
+- **`BitNet-b1.58-2B-4T` (1.58-bit `I2_S` / `TQ2_0`)**: **857.9 tok/s** prefill (`--pp 64`, `74.6 ms`), **668.5 tok/s** (`--pp 256`), **504.4 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles); **57.9–62.4 tok/s** M=1 decode (`16.6 ms/tok` DSP, `51.5 GB/s` BW; **53.6 tok/s** at seq 256–384); **216 ms** warm load
+- **`Llama-3.2-1B-Instruct-Q4_0` (native lossless block-32 Q4_0 `W4A8`)**: **66.3 tok/s** M=1 decode (`14.5 ms/tok` DSP, **`60.2 GB/s`** effective DRAM BW; **60.2 tok/s** at seq 256), **220.1 tok/s** batched HVX prefill (`--pp 64`, `290.7 ms`), **197.6 tok/s** (`--pp 256`), **338 ms** warm load, `cos=0.999938` vs CPU reference
+- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, lossless GGUF `Q4_0` packing (`--mode q4_0`, plus vectorized `Q4_1`/`Q5_0`/`Q6_K`/`Q8_0`/`F16`/`BF16`/`F32` dequant), and 2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py` & `tools/hex-llm-prepare.py`)
+- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`) with `--api-key-file` Bearer auth, multi-turn KV prefix caching (`7.8x` prefill speedup, bit-exact parity), automatic idle CDSP power release (`--idle-power-ms`), `4096` native context, SSE `usage` reporting, fast `SIGTERM` shutdown, and hardened rootless ARM64 containers (`containers/hex-llm/Containerfile`, `194 MB`, and 100%-from-source `omarchy-local-ai/images/hex-llm/Containerfile`)
 
 ```bash
-# 1. Build host tools + 129 KB bare-metal Hexagon v73 skels
+# 1. Build host tools + bare-metal Hexagon v73 skels
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc)"
 ./skel/build_skel.sh
 
-# 2. Pack a BitNet HF safetensors directory or GGUF model into .hllm
+# 2. Pack a BitNet HF safetensors dir, or a Q4_0 GGUF losslessly into .hllm
 python3 tools/hex-llm-pack.py /path/to/bitnet-b1.58-2B-4T -o bitnet-b1.58-2B-4T.hllm
+python3 tools/hex-llm-pack.py /path/to/Llama-3.2-1B-Instruct-Q4_0.gguf --mode q4_0 -o llama-3.2-1b-q4_0.hllm
 
 # 3. Benchmark, generate, or serve OpenAI-compatible HTTP/SSE on HTP v73
 ./build/hex-llm bench -m bitnet-b1.58-2B-4T.hllm --pp 64 --tg 64
-./build/hex-llm run   -m bitnet-b1.58-2B-4T.hllm --chat -p "Explain what a Hexagon DSP is in one sentence."
+./build/hex-llm run   -m llama-3.2-1b-q4_0.hllm --chat -p "Explain what a Hexagon DSP is in one sentence."
 ./build/hex-llm serve -m bitnet-b1.58-2B-4T.hllm --host 127.0.0.1 --port 8090
 ```
 
@@ -71,7 +72,7 @@ hex-npu-sleep-guard --list
 | **5** | Hexagon Whisper ASR, Captions, Omacut & Diffusion | `patches/whisper-cpp-hexagon-htp.patch`, `tools/hex-asr-server.py`, `hex-captions.py`, `hex-omacut.py` | Patched `whisper.cpp` on `HTP0`: `68.9 ms` encode (`4.37x` vs CPU); `24.5–26.7 TOPS` Diffusion UNet |
 | **6** | `CdspBigBankGuard` & Dev Daemons | `tools/hex-bank-run.py`, `hex-hetero-moe.py`, `hex-indexd.py`, `hex-ocr.py`, `services/hex-fim.service` | `3,299 chunks/sec` semantic code indexer; `4,327 t/s` (0.8B) / `3,104 t/s` (2B) prefill via `CdspBigBankGuard` |
 | **7** | Full-Duplex Hexagon HTP v73 Voice Stack (Parakeet TDT 0.6B v3 + Kokoro-82M) | `patches/whisper-cpp-parakeet-hexagon-htp.patch`, `src/asr/hex_parakeet_daemon.cpp`, `src/asr/export_kokoro_htp.py`, `tools/hex-tts.py`, `tools/hex-voice.py` | **Parakeet TDT 0.6B v3 (`q4_0`) 100% on `HTP0`**: `122.4 ms` median across 40 LibriSpeech clips (`2.55%` WER, `5.5 core-ms/s` CPU); Kokoro HiFi-GAN vocoder on HTP v73 (`63.9 ms` / 1.6 s chunk) |
-| **8** | `hex-llm v2` Bare-Metal 1.58-Bit / 2-Bit HMX+HVX LLM Runtime | `skel/hexrt_llm_skel.c`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp` | **857.9 tok/s** `--pp 64` / **668.5 tok/s** `--pp 256` HMX W8A8 prefill, **57.9–58.7 tok/s** M=1 decode (**53.6 tok/s** at seq 256–384), **216 ms** warm load on `BitNet-b1.58-2B-4T` (`129 KB` skel, zero QAIRT) |
+| **8** | `hex-llm v2` Bare-Metal 1.58-Bit / 2-Bit / Q4_0 HMX+HVX LLM Runtime | `skel/hexrt_llm_skel.c`, `tools/hex-llm-pack.py`, `src/llm/hex_llm_{runtime,tokenizer,server,cli}.cpp` | **BitNet-2B**: **857.9 tok/s** `--pp 64` HMX W8A8 prefill, **57.9–62.4 tok/s** decode, **216 ms** load; **Llama-3.2-1B Q4_0**: **66.3 tok/s** decode (**60.2 GB/s** BW), **220.1 tok/s** `--pp 64` HVX prefill, **338 ms** load (`158 KB` skel, zero QAIRT) |
 
 ## Build & Test
 

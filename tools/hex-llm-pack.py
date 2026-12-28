@@ -42,6 +42,7 @@ DTYPE_F32 = 0
 DTYPE_F16 = 1
 DTYPE_Q8_HVX32 = 2
 DTYPE_W2_HVX128 = 3
+DTYPE_Q4_0_HVX128 = 4
 
 TOK_NONE = 0
 TOK_BYTE_BPE = 1
@@ -54,6 +55,7 @@ FLAG_HAS_QKV_BIAS = 1 << 3
 FLAG_HAS_QK_NORM = 1 << 4
 FLAG_TIED_EMBD = 1 << 5
 FLAG_EMBD_F16 = 1 << 6
+FLAG_WEIGHTS_Q4_0 = 1 << 7
 
 # HVX vlut16 code mapping: code 0 -> 0, code 1 -> +1, code 2 -> -1, code 3 -> +2
 # LUT from ternary {-1, 0, +1} shifted by +1 -> {0, 1, 2} to HVX codes {2, 0, 1}
@@ -108,6 +110,60 @@ def quantize_f32_to_w2_hvx128(W: np.ndarray, mode: str = "ternary") -> Tuple[byt
         scales[:N] = gamma
 
     return pack_w2_hvx128(codes), scales
+
+
+def pack_q4_0_hvx128(u_nibbles: np.ndarray, block_scales: np.ndarray) -> bytes:
+    """Pack block-32 Q4_0 weights u in [0..15] (shape [N, K]) and fp32 scales (shape [N, K//32])
+    into HLLM_DTYPE_Q4_0_HVX128 layout:
+      [N_pad/128, K_pad/32, 2560B] where each 2560B tile has:
+        - 2048B weights: 4 sub-blocks (32 rows) x 4 vecs (8 K-cols: lo=0..3, hi=4..7) x 128B (r*4+c)
+        - 512B scales:   128 float32 block scales for rows nb*128..+127.
+    """
+    N, K = u_nibbles.shape
+    N_pad = align_up(N, 128)
+    K_pad = align_up(K, 128)
+    if N_pad != N or K_pad != K:
+        u_pad = np.full((N_pad, K_pad), 8, dtype=np.uint8)  # 8 -> signed 0
+        u_pad[:N, :K] = u_nibbles
+        s_pad = np.zeros((N_pad, K_pad // 32), dtype=np.float32)
+        s_pad[:N, : K // 32] = block_scales
+        u_nibbles, block_scales = u_pad, s_pad
+        N, K = N_pad, K_pad
+
+    n_nb = N // 128
+    n_kt = K // 32
+    u = u_nibbles.reshape(n_nb, 4, 32, n_kt, 4, 2, 4)
+    lo = u[:, :, :, :, :, 0, :]
+    hi = u[:, :, :, :, :, 1, :]
+    lo_t = lo.transpose(0, 3, 1, 4, 2, 5)
+    hi_t = hi.transpose(0, 3, 1, 4, 2, 5)
+    w_packed = ((lo_t & 0x0F) | ((hi_t & 0x0F) << 4)).astype(np.uint8).reshape(n_nb, n_kt, 2048)
+
+    s_t = np.ascontiguousarray(block_scales.reshape(n_nb, 128, n_kt).transpose(0, 2, 1), dtype="<f4")
+    s_bytes = s_t.view(np.uint8).reshape(n_nb, n_kt, 512)
+
+    tiles = np.concatenate([w_packed, s_bytes], axis=2)  # (n_nb, n_kt, 2560)
+    return np.ascontiguousarray(tiles).tobytes()
+
+
+def quantize_f32_to_q4_0_hvx128(W: np.ndarray) -> bytes:
+    """Quantize float32 [N, K] into native block-32 Q4_0 and pack to HLLM_DTYPE_Q4_0_HVX128."""
+    W = np.asarray(W, dtype=np.float32)
+    N, K = W.shape
+    N_pad = align_up(N, 128)
+    K_pad = align_up(K, 128)
+    if N_pad != N or K_pad != K:
+        Wp = np.zeros((N_pad, K_pad), dtype=np.float32)
+        Wp[:N, :K] = W
+        W = Wp
+        N, K = N_pad, K_pad
+    blocks = W.reshape(N, K // 32, 32)
+    amax = np.max(np.abs(blocks), axis=2)
+    scales = (amax / 7.0).astype(np.float32)
+    inv = np.where(amax > 1e-10, 7.0 / np.maximum(amax, 1e-10), 0.0).astype(np.float32)
+    q = np.clip(np.rint(blocks * inv[:, :, None]), -8, 7).astype(np.int16)
+    u = (q + 8).astype(np.uint8).reshape(N, K)
+    return pack_q4_0_hvx128(u, scales)
 
 
 def pack_q8_hvx32_chunked(
@@ -649,8 +705,11 @@ GGUF_TYPE_FLOAT64 = 12
 GGML_F32 = 0
 GGML_F16 = 1
 GGML_Q4_0 = 2
+GGML_Q4_1 = 3
+GGML_Q5_0 = 6
 GGML_Q8_0 = 8
 GGML_Q4_K = 12
+GGML_Q6_K = 14
 GGML_BF16 = 30
 GGML_TQ1_0 = 34
 GGML_TQ2_0 = 35
@@ -752,8 +811,32 @@ class GGUFReader:
             hi = (qs >> 4).astype(np.float32) - 8.0
             out = np.concatenate([lo, hi], axis=1) * d
             return out.reshape(shape)
+        if gtype == GGML_Q4_1:
+            nblk = numel // 32
+            raw = np.frombuffer(self.read_tensor_bytes(name, nblk * 20), dtype=np.uint8).reshape(nblk, 20)
+            d = raw[:, 0:2].copy().view("<f2").astype(np.float32)
+            m = raw[:, 2:4].copy().view("<f2").astype(np.float32)
+            qs = raw[:, 4:]
+            lo = (qs & 0x0F).astype(np.float32)
+            hi = (qs >> 4).astype(np.float32)
+            out = np.concatenate([lo, hi], axis=1) * d + m
+            return out.reshape(shape)
+        if gtype == GGML_Q5_0:
+            nblk = numel // 32
+            raw = np.frombuffer(self.read_tensor_bytes(name, nblk * 22), dtype=np.uint8).reshape(nblk, 22)
+            d = raw[:, 0:2].copy().view("<f2").astype(np.float32)
+            qh = raw[:, 2:6].copy().view("<u4")
+            qs = raw[:, 6:]
+            bits_lo = ((qh >> np.arange(16, dtype=np.uint32)[None, :]) & 1).astype(np.int16) << 4
+            bits_hi = ((qh >> np.arange(16, 32, dtype=np.uint32)[None, :]) & 1).astype(np.int16) << 4
+            lo = ((qs & 0x0F).astype(np.int16) | bits_lo).astype(np.float32) - 16.0
+            hi = ((qs >> 4).astype(np.int16) | bits_hi).astype(np.float32) - 16.0
+            out = np.concatenate([lo, hi], axis=1) * d
+            return out.reshape(shape)
         if gtype == GGML_Q4_K:
             return dequant_q4_k(self.read_tensor_bytes(name, (numel // 256) * 144), shape)
+        if gtype == GGML_Q6_K:
+            return dequant_q6_k(self.read_tensor_bytes(name, (numel // 256) * 210), shape)
         raise ValueError(f"Unsupported GGUF float dequant type {gtype} for {name}")
 
     def read_i2_s_to_hvx(self, name: str) -> Tuple[bytes, np.ndarray]:
@@ -806,6 +889,21 @@ class GGUFReader:
         scales[:N] = np.mean(ds, axis=1)
         return pack_w2_hvx128(codes), scales
 
+    def read_q4_0_to_hvx(self, name: str) -> bytes:
+        """Lossless repack of GGUF GGML_TYPE_Q4_0 tensor -> HLLM_DTYPE_Q4_0_HVX128 (zero requantization!)."""
+        dims, gtype, _ = self.tensors[name]
+        assert gtype == GGML_Q4_0
+        K, N = int(dims[0]), int(dims[1])
+        nblk = (N * K) // 32
+        raw = np.frombuffer(self.read_tensor_bytes(name, nblk * 18), dtype=np.uint8).reshape(nblk, 18)
+        d = raw[:, :2].copy().view("<f2").astype(np.float32).reshape(N, K // 32)
+        qs = raw[:, 2:]
+        lo = qs & 0x0F
+        hi = qs >> 4
+        # GGML Q4_0 stores first 16 elements in lo nibbles and next 16 in hi nibbles!
+        u = np.concatenate([lo, hi], axis=1).reshape(N, K)
+        return pack_q4_0_hvx128(u, d)
+
 
 def dequant_q4_k(raw_bytes: bytes, shape: Tuple[int, ...]) -> np.ndarray:
     """Vectorized NumPy Q4_K dequantization (144 bytes per 256 weights)."""
@@ -836,6 +934,37 @@ def dequant_q4_k(raw_bytes: bytes, shape: Tuple[int, ...]) -> np.ndarray:
         m2 = (dmin * mn[:, 2 * g + 1 : 2 * g + 2])
         out[:, g * 64 : g * 64 + 32] = d1 * (qchunk & 0x0F).astype(np.float32) - m1
         out[:, g * 64 + 32 : g * 64 + 64] = d2 * (qchunk >> 4).astype(np.float32) - m2
+    return out.reshape(shape)
+
+
+def dequant_q6_k(raw_bytes: bytes, shape: Tuple[int, ...]) -> np.ndarray:
+    """Vectorized NumPy Q6_K dequantization (210 bytes per 256 weights)."""
+    numel = int(np.prod(shape))
+    nblk = numel // 256
+    raw = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(nblk, 210)
+    ql = raw[:, 0:128]
+    qh = raw[:, 128:192]
+    sc = raw[:, 192:208].view(np.int8).astype(np.float32)  # (nblk, 16)
+    d = raw[:, 208:210].copy().view("<f2").astype(np.float32)  # (nblk, 1)
+
+    out = np.empty((nblk, 256), dtype=np.float32)
+    for h in range(2):
+        ql_h = ql[:, h * 64 : (h + 1) * 64]
+        qh_h = qh[:, h * 32 : (h + 1) * 32]
+        sc_h = sc[:, h * 8 : (h + 1) * 8]
+        q1 = ((ql_h[:, 0:32] & 0x0F) | (((qh_h >> 0) & 3) << 4)).astype(np.int16) - 32
+        q2 = ((ql_h[:, 32:64] & 0x0F) | (((qh_h >> 2) & 3) << 4)).astype(np.int16) - 32
+        q3 = ((ql_h[:, 0:32] >> 4) | (((qh_h >> 4) & 3) << 4)).astype(np.int16) - 32
+        q4 = ((ql_h[:, 32:64] >> 4) | (((qh_h >> 6) & 3) << 4)).astype(np.int16) - 32
+        s01 = np.repeat(sc_h[:, 0:2], 16, axis=1)
+        s23 = np.repeat(sc_h[:, 2:4], 16, axis=1)
+        s45 = np.repeat(sc_h[:, 4:6], 16, axis=1)
+        s67 = np.repeat(sc_h[:, 6:8], 16, axis=1)
+        base = h * 128
+        out[:, base + 0 : base + 32] = d * s01 * q1
+        out[:, base + 32 : base + 64] = d * s23 * q2
+        out[:, base + 64 : base + 96] = d * s45 * q3
+        out[:, base + 96 : base + 128] = d * s67 * q4
     return out.reshape(shape)
 
 
@@ -887,6 +1016,9 @@ def pack_gguf(gguf_path: Path, out_path: Path, max_seq_override: Optional[int], 
     tie_embd = not g.has("output.weight")
     if tie_embd:
         flags |= FLAG_TIED_EMBD
+    use_q4_0 = (quant_mode == "q4_0")
+    if use_q4_0:
+        flags |= FLAG_WEIGHTS_Q4_0
 
     # Build embedded tokenizer from GGUF tokenizer.ggml.* keys
     tokens = g.kv.get("tokenizer.ggml.tokens", [])
@@ -956,6 +1088,14 @@ def pack_gguf(gguf_path: Path, out_path: Path, max_seq_override: Optional[int], 
         _, gtype, _ = g.tensors[gname]
         N_pad = align_up(expect_N, 128)
         K_pad = align_up(expect_K, 128)
+        if use_q4_0:
+            if gtype == GGML_Q4_0:
+                packed = g.read_q4_0_to_hvx(gname)
+            else:
+                W = g.read_f32(gname)
+                packed = quantize_f32_to_q4_0_hvx128(W)
+            writer.add_tensor(out_w, DTYPE_Q4_0_HVX128, N_pad, K_pad, packed)
+            return
         if gtype == GGML_I2_S:
             packed, scales = g.read_i2_s_to_hvx(gname)
         elif gtype == GGML_TQ2_0:
@@ -1024,7 +1164,8 @@ def main():
     ap.add_argument("input", type=Path, help="Input HF model directory (safetensors) or .gguf file")
     ap.add_argument("-o", "--output", type=Path, required=True, help="Output .hllm file path")
     ap.add_argument("--max-seq", type=int, default=None, help="Override max context length")
-    ap.add_argument("--mode", choices=["ternary", "2bit"], default="ternary", help="Quantization mode for non-ternary GGUFs")
+    ap.add_argument("--mode", choices=["ternary", "2bit", "q4_0"], default="ternary",
+                    help="Quantization mode for non-ternary GGUFs (q4_0 = lossless native block-32 W4A8)")
     ap.add_argument("--scale-mode", choices=["auto", "direct", "invert"], default="auto", help="HF BitNet weight_scale convention")
     args = ap.parse_args()
 

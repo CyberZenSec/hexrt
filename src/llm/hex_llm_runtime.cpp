@@ -383,6 +383,7 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     }
 
     /* 3b. Load all transformer layers */
+    const bool scales_opt = (hdr_.flags & HEXRT_LLM_FLAG_WEIGHTS_Q4_0) != 0;
     std::vector<hexrt_llm_layer_desc_t> descs(hdr_.n_layers);
     for (uint32_t il = 0; il < hdr_.n_layers; il++) {
         auto &d = descs[il];
@@ -392,13 +393,13 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
         ok &= load_tensor(p + "attn_sub_norm", d.attn_sub_norm, true);
         ok &= load_tensor(p + "ffn_norm",      d.ffn_norm);
         ok &= load_tensor(p + "ffn_sub_norm",  d.ffn_sub_norm, true);
-        ok &= load_tensor(p + "wq",    d.wq);    ok &= load_tensor(p + "sq",    d.sq);
-        ok &= load_tensor(p + "wk",    d.wk);    ok &= load_tensor(p + "sk",    d.sk);
-        ok &= load_tensor(p + "wv",    d.wv);    ok &= load_tensor(p + "sv",    d.sv);
-        ok &= load_tensor(p + "wo",    d.wo);    ok &= load_tensor(p + "so",    d.so);
-        ok &= load_tensor(p + "wgate", d.wgate); ok &= load_tensor(p + "sgate", d.sgate);
-        ok &= load_tensor(p + "wup",   d.wup);   ok &= load_tensor(p + "sup",   d.sup);
-        ok &= load_tensor(p + "wdown", d.wdown); ok &= load_tensor(p + "sdown", d.sdown);
+        ok &= load_tensor(p + "wq",    d.wq);    ok &= load_tensor(p + "sq",    d.sq,    scales_opt);
+        ok &= load_tensor(p + "wk",    d.wk);    ok &= load_tensor(p + "sk",    d.sk,    scales_opt);
+        ok &= load_tensor(p + "wv",    d.wv);    ok &= load_tensor(p + "sv",    d.sv,    scales_opt);
+        ok &= load_tensor(p + "wo",    d.wo);    ok &= load_tensor(p + "so",    d.so,    scales_opt);
+        ok &= load_tensor(p + "wgate", d.wgate); ok &= load_tensor(p + "sgate", d.sgate, scales_opt);
+        ok &= load_tensor(p + "wup",   d.wup);   ok &= load_tensor(p + "sup",   d.sup,   scales_opt);
+        ok &= load_tensor(p + "wdown", d.wdown); ok &= load_tensor(p + "sdown", d.sdown, scales_opt);
         ok &= load_tensor(p + "bq",     d.bq,     true);
         ok &= load_tensor(p + "bk",     d.bk,     true);
         ok &= load_tensor(p + "bv",     d.bv,     true);

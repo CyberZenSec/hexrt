@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("prepared_dir", type=Path, nargs="?", default=Path("/prepared"),
                     help="Writable prepared output directory (default: /prepared)")
     ap.add_argument("--max-seq", type=int, default=None, help="Override max context length")
-    ap.add_argument("--mode", choices=["ternary", "2bit"], default="ternary")
+    ap.add_argument("--mode", choices=["ternary", "2bit", "q4_0"], default="ternary")
     ap.add_argument("--scale-mode", choices=["auto", "direct", "invert"], default="auto")
     args = ap.parse_args(argv)
     prepare(args.models_dir, args.prepared_dir, args.max_seq, args.mode, args.scale_mode)

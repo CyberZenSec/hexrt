@@ -218,22 +218,24 @@ def _make_mini_gguf(path: Path, arch: str = "bitnet-25", use_i2s: bool = True):
 
 
 def test_gguf_packer_and_cdsp():
-    print("[1] Testing GGUF v3 packer (BitNet I2_S + Llama Q4_0 -> .hllm -> Hexagon v73 CDSP)...")
+    print("[1] Testing GGUF v3 packer (BitNet I2_S + Llama Q4_0 ternary + native Q4_0 W4A8 -> .hllm -> Hexagon v73 CDSP)...")
     with tempfile.TemporaryDirectory() as td:
         tdp = Path(td)
-        for label, arch, use_i2s in [("bitnet-i2s", "bitnet-25", True), ("llama-q4_0", "llama", False)]:
+        for label, arch, use_i2s, mode in [
+            ("bitnet-i2s", "bitnet-25", True, "ternary"),
+            ("llama-q4_0-ternary", "llama", False, "ternary"),
+            ("llama-q4_0-native", "llama", False, "q4_0"),
+        ]:
             gpath = tdp / f"{label}.gguf"
             hpath = tdp / f"{label}.hllm"
             _make_mini_gguf(gpath, arch=arch, use_i2s=use_i2s)
-            r1 = subprocess.run([sys.executable, str(PACKER), str(gpath), "-o", str(hpath)],
+            r1 = subprocess.run([sys.executable, str(PACKER), str(gpath), "-o", str(hpath), "--mode", mode],
                                 capture_output=True, text=True, check=True)
             assert hpath.exists() and hpath.stat().st_size > 1024
-            r2 = subprocess.run([str(HEX_LLM), "run", "-m", str(hpath), "-p", "hello", "-n", "4", "--temp", "0", "--max-seq", "32"],
+            r2 = subprocess.run([str(HEX_LLM), "run", "-m", str(hpath), "-p", "hello world from q4_0", "-n", "4", "--temp", "0", "--max-seq", "32"],
                                 capture_output=True, text=True)
             if r2.returncode != 0:
                 detail = f"{r2.stderr or ''}\n{r2.stdout or ''}"
-                # Only the known skel/CDSP signatures are environment conditions.
-                # Anything else is a real runtime failure and must stay red.
                 if not _skel_unavailable(detail):
                     raise RuntimeError(
                         f"hex-llm run failed with exit {r2.returncode}:\n{detail.strip()}"
@@ -244,7 +246,7 @@ def test_gguf_packer_and_cdsp():
                     pytest.skip(why)
                 _skip_or_fail(why)
             assert "hex-llm v2 Hexagon v73 Telemetry" in r2.stderr
-            print(f"    {label}: packed & ran on live Hexagon v73 [PASS]")
+            print(f"    {label} (mode={mode}): packed & ran on live Hexagon v73 [PASS]")
 
 
 def _http_json(url: str, payload: dict | None = None, timeout: float = 30.0, api_key: str | None = None) -> dict:
