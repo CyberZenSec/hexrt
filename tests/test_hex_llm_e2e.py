@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def _hex_llm_binary() -> Path:
 
 HEX_LLM = _hex_llm_binary()
 PACKER = ROOT / "tools" / "hex-llm-pack.py"
-BITNET_HLLM = ROOT / "models" / "bitnet-b1.58-2B-4T.hllm"
+BITNET_HLLM = Path(os.environ.get("HEXRT_BITNET_HLLM", str(ROOT / "models" / "bitnet-b1.58-2B-4T.hllm")))
 
 # Signatures that mean "the CDSP/skel environment is unavailable" rather than
 # "the runtime has a bug". Only these are allowed to turn into SKIPs.
@@ -246,13 +247,25 @@ def test_gguf_packer_and_cdsp():
             print(f"    {label}: packed & ran on live Hexagon v73 [PASS]")
 
 
-def _http_json(url: str, payload: dict | None = None, timeout: float = 30.0) -> dict:
+def _http_json(url: str, payload: dict | None = None, timeout: float = 30.0, api_key: str | None = None) -> dict:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         assert resp.status == 200
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _http_status(url: str, api_key: str | None = None, timeout: float = 10.0) -> int:
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
 
 
 def test_real_bitnet_openai_server():
@@ -265,112 +278,170 @@ def test_real_bitnet_openai_server():
 
     port = 18091
     base = f"http://127.0.0.1:{port}"
-    print(f"[2] Starting live bare-metal Hexagon v73 OpenAI server on {base}...")
-    try:
-        proc = subprocess.Popen(
-            [str(HEX_LLM), "serve", "-m", str(BITNET_HLLM), "--host", "127.0.0.1", "--port", str(port), "--max-seq", "1024"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        )
-    except OSError as exc:
-        why = f"cannot spawn hex-llm serve ({exc})"
-        if "pytest" in sys.modules:
-            import pytest
-            pytest.skip(why)
-        _skip_or_fail(why)
-
-    try:
-        # Wait up to 10s for /health
-        health = None
-        for _ in range(100):
-            if proc.poll() is not None:
-                err = proc.stderr.read() if proc.stderr else ""
-                # hex-llm exits 1 when the skel can't be opened (missing skel /
-                # busy CDSP). Treat that as an environment condition, not a regression.
-                if _skel_unavailable(err):
-                    why = f"hex-llm serve could not start (skel/CDSP unavailable): {err.strip()[:200]}"
-                    if "pytest" in sys.modules:
-                        import pytest
-                        pytest.skip(why)
-                    _skip_or_fail(why)
-                raise RuntimeError(f"hex-llm serve exited early:\n{err}")
-            try:
-                health = _http_json(f"{base}/health", timeout=2.0)
-                break
-            except Exception:
-                time.sleep(0.1)
-        assert health is not None, "Server failed to become healthy"
-        assert health["status"] == "ok"
-        assert health["qairt"] is False
-        assert health["backend"] == "bare-metal-hexagon-v73-hvx"
-        print(f"    GET /health -> {health} [PASS]")
-
-        models = _http_json(f"{base}/v1/models")
-        assert models["object"] == "list" and len(models["data"]) == 1
-        print(f"    GET /v1/models -> id={models['data'][0]['id']} [PASS]")
-
-        # Non-streaming /v1/chat/completions
-        chat = _http_json(f"{base}/v1/chat/completions", {
-            "model": "bitnet-b1.58-2B-4T",
-            "messages": [
-                {"role": "system", "content": "Answer concisely."},
-                {"role": "user", "content": "What is the capital of France? Answer in one short sentence."},
-            ],
-            "max_tokens": 40,
-            "temperature": 0.0,
-            "stream": False,
-        })
-        reply = chat["choices"][0]["message"]["content"]
-        tps = chat["timings"]["decode_tps"]
-        print(f"    POST /v1/chat/completions -> {reply!r} ({tps:.1f} tok/s) [PASS]")
-        assert "Paris" in reply, f"Expected 'Paris' in reply, got: {reply!r}"
-        assert tps > 20.0, f"Expected > 20 tok/s, got {tps:.1f}"
-
-        # Non-streaming /v1/completions
-        comp = _http_json(f"{base}/v1/completions", {
-            "prompt": "The three primary colors are red, blue, and",
-            "max_tokens": 16,
-            "temperature": 0.0,
-        })
-        ctext = comp["choices"][0]["text"]
-        print(f"    POST /v1/completions -> {ctext!r} [PASS]")
-        assert len(ctext.strip()) > 0
-
-        # Streaming SSE /v1/chat/completions
-        sdata = json.dumps({
-            "messages": [{"role": "user", "content": "Count from 1 to 5 separated by commas."}],
-            "max_tokens": 32,
-            "temperature": 0.0,
-            "stream": True,
-        }).encode("utf-8")
-        sreq = urllib.request.Request(f"{base}/v1/chat/completions", data=sdata,
-                                      headers={"Content-Type": "application/json"}, method="POST")
-        chunks = []
-        saw_done = False
-        with urllib.request.urlopen(sreq, timeout=30.0) as resp:
-            assert "text/event-stream" in resp.headers.get("Content-Type", "")
-            for raw_line in resp:
-                line = raw_line.decode("utf-8").strip()
-                if not line.startswith("data: "):
-                    continue
-                payload = line[6:]
-                if payload == "[DONE]":
-                    saw_done = True
-                    break
-                ev = json.loads(payload)
-                delta = ev["choices"][0]["delta"]
-                if "content" in delta:
-                    chunks.append(delta["content"])
-        streamed = "".join(chunks)
-        print(f"    POST /v1/chat/completions (SSE stream, {len(chunks)} chunks) -> {streamed!r} [PASS]")
-        assert saw_done and len(chunks) >= 3 and "1" in streamed and "5" in streamed
-
-    finally:
-        proc.send_signal(signal.SIGTERM)
+    alias = "bitnet-b1.58-2b-hexrt"
+    api_key = "hexrt-test-bearer-secret-9f8e7d6c5b4a"
+    print(f"[2] Starting live bare-metal Hexagon v73 OpenAI server on {base} (auth + prefix cache + 4096 ctx)...")
+    with tempfile.TemporaryDirectory() as td:
+        key_file = Path(td) / "api-key"
+        key_file.write_text(api_key + "\n", encoding="utf-8")
+        os.chmod(key_file, 0o600)
         try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            proc = subprocess.Popen(
+                [
+                    str(HEX_LLM), "serve",
+                    "-m", str(BITNET_HLLM),
+                    "--host", "127.0.0.1",
+                    "--port", str(port),
+                    "--ctx-size", "4096",
+                    "--alias", alias,
+                    "--api-key-file", str(key_file),
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+        except OSError as exc:
+            why = f"cannot spawn hex-llm serve ({exc})"
+            if "pytest" in sys.modules:
+                import pytest
+                pytest.skip(why)
+            _skip_or_fail(why)
+
+        try:
+            # Wait up to 10s for /health (unauthenticated)
+            health = None
+            for _ in range(100):
+                if proc.poll() is not None:
+                    err = proc.stderr.read() if proc.stderr else ""
+                    if _skel_unavailable(err):
+                        why = f"hex-llm serve could not start (skel/CDSP unavailable): {err.strip()[:200]}"
+                        if "pytest" in sys.modules:
+                            import pytest
+                            pytest.skip(why)
+                        _skip_or_fail(why)
+                    raise RuntimeError(f"hex-llm serve exited early:\n{err}")
+                try:
+                    health = _http_json(f"{base}/health", timeout=2.0)
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            assert health is not None, "Server failed to become healthy"
+            assert health["status"] == "ok"
+            assert health["qairt"] is False
+            assert health["backend"] == "bare-metal-hexagon-v73-hvx"
+            assert health["max_seq"] == 4096
+            print(f"    GET /health -> {health} [PASS]")
+
+            # Auth enforcement checks (omarchy-local-ai contract)
+            assert _http_status(f"{base}/v1/models") == 401
+            assert _http_status(f"{base}/v1/models", api_key="wrong-key") == 401
+            models = _http_json(f"{base}/v1/models", api_key=api_key)
+            assert models["object"] == "list" and len(models["data"]) == 1
+            assert models["data"][0]["id"] == alias
+            print(f"    GET /v1/models (401 no-key/wrong-key, 200 valid key -> id={alias}) [PASS]")
+
+            # Non-streaming /v1/chat/completions (turn 1: cold KV)
+            sys_prompt = (
+                "You are a concise, accurate Linux and hardware assistant running on Qualcomm Hexagon v73. "
+                "Always answer factual questions directly in one short sentence without extra commentary."
+            )
+            turn1_msgs = [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": "What is the capital of France?"},
+            ]
+            chat1 = _http_json(f"{base}/v1/chat/completions", {
+                "model": alias,
+                "messages": turn1_msgs,
+                "max_tokens": 40,
+                "temperature": 0.0,
+                "stream": False,
+            }, api_key=api_key)
+            reply1 = chat1["choices"][0]["message"]["content"]
+            tps1 = chat1["timings"]["decode_tps"]
+            cached1 = chat1["usage"]["prompt_tokens_details"]["cached_tokens"]
+            print(f"    POST /v1/chat/completions (turn 1, cached={cached1}) -> {reply1!r} ({tps1:.1f} tok/s) [PASS]")
+            assert "Paris" in reply1, f"Expected 'Paris' in reply, got: {reply1!r}"
+            assert tps1 > 20.0, f"Expected > 20 tok/s, got {tps1:.1f}"
+            assert cached1 == 0
+
+            # Multi-turn prefix-cache reuse check (turn 2 shares turn 1 prefix)
+            turn2_msgs = turn1_msgs + [
+                {"role": "assistant", "content": reply1},
+                {"role": "user", "content": "And what is the capital of Japan?"},
+            ]
+            chat2 = _http_json(f"{base}/v1/chat/completions", {
+                "model": alias,
+                "messages": turn2_msgs,
+                "max_tokens": 40,
+                "temperature": 0.0,
+                "stream": False,
+            }, api_key=api_key)
+            reply2 = chat2["choices"][0]["message"]["content"]
+            cached2 = chat2["usage"]["prompt_tokens_details"]["cached_tokens"]
+            print(f"    POST /v1/chat/completions (turn 2, cached={cached2}/{chat2['usage']['prompt_tokens']}) -> {reply2!r} [PASS]")
+            assert cached2 >= chat1["usage"]["prompt_tokens"], f"Expected prefix cache hit, got cached={cached2}"
+            assert "Tokyo" in reply2, f"Expected 'Tokyo' in reply, got: {reply2!r}"
+
+            # Non-streaming /v1/completions
+            comp = _http_json(f"{base}/v1/completions", {
+                "prompt": "The three primary colors are red, blue, and",
+                "max_tokens": 16,
+                "temperature": 0.0,
+            }, api_key=api_key)
+            ctext = comp["choices"][0]["text"]
+            print(f"    POST /v1/completions -> {ctext!r} [PASS]")
+            assert len(ctext.strip()) > 0
+
+            # Streaming SSE /v1/chat/completions with stream_options.include_usage (omarchy-local-ai tools/bench)
+            sdata = json.dumps({
+                "model": alias,
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "Count from 1 to 5 separated by commas."}]}],
+                "max_tokens": 32,
+                "temperature": 0.0,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }).encode("utf-8")
+            sreq = urllib.request.Request(
+                f"{base}/v1/chat/completions",
+                data=sdata,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                method="POST",
+            )
+            chunks = []
+            saw_done = False
+            sse_usage = None
+            with urllib.request.urlopen(sreq, timeout=30.0) as resp:
+                assert "text/event-stream" in resp.headers.get("Content-Type", "")
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8").strip()
+                    if not line.startswith("data: "):
+                        continue
+                    payload = line[6:]
+                    if payload == "[DONE]":
+                        saw_done = True
+                        break
+                    ev = json.loads(payload)
+                    if ev.get("usage"):
+                        sse_usage = ev["usage"]
+                    delta = ev["choices"][0]["delta"]
+                    if "content" in delta:
+                        chunks.append(delta["content"])
+            streamed = "".join(chunks)
+            print(f"    POST /v1/chat/completions (SSE stream, {len(chunks)} chunks, usage={sse_usage}) -> {streamed!r} [PASS]")
+            assert saw_done and len(chunks) >= 3 and "1" in streamed and "5" in streamed
+            assert sse_usage is not None and sse_usage["prompt_tokens"] > 0 and sse_usage["completion_tokens"] >= 3
+
+        finally:
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            try:
+                rc = proc.wait(timeout=5)
+                stop_ms = (time.monotonic() - t_sig) * 1000.0
+                print(f"    SIGTERM clean exit rc={rc} in {stop_ms:.1f} ms [PASS]")
+                assert rc == 0, f"Expected clean SIGTERM exit 0, got {rc}"
+                assert stop_ms < 2000.0, f"SIGTERM exit too slow: {stop_ms:.1f} ms"
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise AssertionError("hex-llm serve did not exit cleanly on SIGTERM")
 
 
 if __name__ == "__main__":

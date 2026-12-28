@@ -1,0 +1,30 @@
+# hex-llm v2 bare-metal Qualcomm Hexagon HTP v73 LLM runtime (zero QAIRT).
+# Runs 1.58-bit / 2-bit models (e.g. BitNet-b1.58-2B-4T) natively on Snapdragon X1 (X1E / X1P)
+# via a 129 KB Hexagon v73 HMX W8A8 prefill + 4-thread HVX decode skel.
+#
+# Replace the placeholder digest with the published ghcr.io digest and add a matching
+# reviews/hex-llm-<12hex>.toml before submitting to omacom/omarchy-local-ai.
+image = "ghcr.io/omacom/omarchy-local-ai/hex-llm@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+tier = "third-party"
+port = 8080
+command = ["hex-llm", "serve", "--host", "0.0.0.0", "--port", "8080", "--prepared-dir", "/prepared"]
+health = { probe = ["curl", "-fsS", "--max-time", "4", "http://127.0.0.1:8080/health"] }
+run = { devices = ["fastrpc"], tmpfs = "/tmp" }
+gpus = ["qualcomm-x1"]
+arch = "aarch64"
+reserved = ["--host", "--port", "--api-key", "--api-key-file", "--prepared-dir", "HEX_LLM_API_KEY"]
+
+# Packs pinned Hugging Face safetensors (or GGUF) once into /prepared/model.hllm (~0.85 GiB)
+# in a networkless container with read-only root and /models mount.
+[prepare]
+command = ["hex-llm-prepare", "/models", "/prepared"]
+gib = 1.0
+
+[inputs]
+model = { arg = "--model" }
+ctx = { arg = "--ctx-size" }
+alias = { arg = "--alias" }
+key = { file_arg = "--api-key-file" }
+temperature = { arg = "--temp" }
+top_p = { arg = "--top-p" }
+top_k = { arg = "--top-k" }

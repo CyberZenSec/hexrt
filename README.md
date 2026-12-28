@@ -14,8 +14,8 @@ A **129 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled nativel
 
 - **857.9 tok/s** prefill (`--pp 64`, `74.6 ms`), **668.5 tok/s** (`--pp 256`), **504.4 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles)
 - **57.9–58.7 tok/s** M=1 decode (`16.6 ms/tok` DSP, `51.5 GB/s` effective BW; **53.6 tok/s** at seq 256–384), **216 ms** warm load (3-run verified 2026-12-27 on `X1P-42-100` HTP v73)
-- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, plus ternary/2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py`)
-- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`)
+- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, plus ternary/2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py` & `tools/hex-llm-prepare.py`)
+- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`) with `--api-key-file` Bearer auth, multi-turn KV prefix caching (`7.8x` prefill speedup, bit-exact parity), `4096` native context, SSE `usage` reporting, fast `SIGTERM` shutdown, and a hardened rootless ARM64 container (`containers/hex-llm/Containerfile`, `194 MB`) ready for `omarchy-local-ai`
 
 ```bash
 # 1. Build host tools + 129 KB bare-metal Hexagon v73 skels

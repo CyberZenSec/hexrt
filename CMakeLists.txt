@@ -216,9 +216,19 @@ add_executable(test_sysmon_cache tests/test_sysmon_cache.c)
 target_link_libraries(test_sysmon_cache PRIVATE cdsp_sysmon_static dl m)
 hexrt_add_test(test_sysmon_cache COMMAND test_sysmon_cache LABELS "unit")
 
+add_executable(test_hex_llm_server tests/test_hex_llm_server.cpp)
+target_link_libraries(test_hex_llm_server PRIVATE hexrt_llm)
+hexrt_add_test(test_hex_llm_server COMMAND test_hex_llm_server LABELS "unit")
+
 if(EXISTS "${CMAKE_SOURCE_DIR}/tests/test_sleep_guard.py")
     hexrt_add_test(test_sleep_guard
         COMMAND ${HEXRT_PYTHON} -m unittest discover -s "${CMAKE_SOURCE_DIR}/tests" -p test_sleep_guard.py
+        LABELS "unit")
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/tests/test_hex_llm_prepare.py")
+    hexrt_add_test(test_hex_llm_prepare
+        COMMAND ${HEXRT_PYTHON} -m unittest discover -s "${CMAKE_SOURCE_DIR}/tests" -p test_hex_llm_prepare.py
         LABELS "unit")
 endif()
 

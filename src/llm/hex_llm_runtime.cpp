@@ -6,13 +6,71 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <numeric>
+#include <sys/stat.h>
 #include <unordered_map>
 
 namespace hexllm {
 
+size_t compute_prefix_match(const std::vector<int32_t> &cached, const std::vector<int32_t> &prompt) {
+    if (prompt.size() <= 1 || cached.empty()) return 0;
+    const size_t limit = std::min(cached.size(), prompt.size() - 1);
+    size_t n = 0;
+    while (n < limit && cached[n] == prompt[n]) n++;
+    return n;
+}
+
 namespace {
+
+bool file_exists(const std::string &p) {
+    struct stat st{};
+    return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+bool dir_exists(const std::string &p) {
+    struct stat st{};
+    return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+std::string resolve_hllm_path(const std::string &path) {
+    if (!dir_exists(path)) return path;
+    std::string def = path + "/model.hllm";
+    if (file_exists(def)) return def;
+    DIR *d = opendir(path.c_str());
+    if (!d) return path;
+    std::string found;
+    while (struct dirent *ent = readdir(d)) {
+        std::string name(ent->d_name);
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".hllm") == 0) {
+            std::string cand = path + "/" + name;
+            if (file_exists(cand)) {
+                if (found.empty() || cand < found) found = cand;
+            }
+        }
+    }
+    closedir(d);
+    return found.empty() ? path : found;
+}
+
+void prepend_search_dir(std::string &path_list, const std::string &dir) {
+    if (dir.empty()) return;
+    if (path_list.empty()) {
+        path_list = dir;
+        return;
+    }
+    /* Avoid duplicate entries */
+    size_t pos = 0;
+    while (pos <= path_list.size()) {
+        size_t sep = path_list.find(';', pos);
+        std::string entry = (sep == std::string::npos) ? path_list.substr(pos) : path_list.substr(pos, sep - pos);
+        if (entry == dir) return;
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    path_list = dir + ";" + path_list;
+}
 
 using Clock = std::chrono::steady_clock;
 using remote_handle64 = uint64_t;
@@ -111,20 +169,37 @@ void *Runtime::alloc_in_banks(size_t nbytes, hexrt_llm_buf_ref_t &ref_out, size_
     return b.buf.cpu_ptr;
 }
 
-bool Runtime::load(const std::string &hllm_path, uint32_t max_seq_override, uint32_t n_threads) {
+bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, uint32_t n_threads) {
     unload();
     auto t0 = Clock::now();
 
-    /* Ensure build dir containing libhexrt_llm_skel.so is on ADSP_LIBRARY_PATH */
-    const char *cur_adsp = std::getenv("ADSP_LIBRARY_PATH");
-    std::string adsp = "./build;/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp";
-    if (cur_adsp && cur_adsp[0] && std::strstr(cur_adsp, "./build") == nullptr) {
-        adsp = "./build;" + std::string(cur_adsp);
-    } else if (cur_adsp && cur_adsp[0]) {
-        adsp = cur_adsp;
+    const std::string hllm_path = resolve_hllm_path(hllm_path_in);
+
+    /* Preserve explicit DSP_LIBRARY_PATH / ADSP_LIBRARY_PATH (e.g. container /vendor/dsp mounts).
+     * Only add local ./build or installed /usr/local/share/hexrt when libhexrt_llm_skel.so is present there. */
+    const char *env_dsp  = std::getenv("DSP_LIBRARY_PATH");
+    const char *env_adsp = std::getenv("ADSP_LIBRARY_PATH");
+    const char *env_skel = std::getenv("HEXRT_SKEL_DIR");
+
+    std::string dsp_path;
+    if (env_dsp && env_dsp[0]) {
+        dsp_path = env_dsp;
+    } else if (env_adsp && env_adsp[0]) {
+        dsp_path = env_adsp;
+    } else {
+        dsp_path = "/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp";
     }
-    setenv("ADSP_LIBRARY_PATH", adsp.c_str(), 1);
-    setenv("DSP_LIBRARY_PATH",  adsp.c_str(), 1);
+    if (file_exists("/usr/local/share/hexrt/libhexrt_llm_skel.so")) {
+        prepend_search_dir(dsp_path, "/usr/local/share/hexrt");
+    }
+    if (file_exists("./build/libhexrt_llm_skel.so")) {
+        prepend_search_dir(dsp_path, "./build");
+    }
+    if (env_skel && env_skel[0]) {
+        prepend_search_dir(dsp_path, env_skel);
+    }
+    setenv("DSP_LIBRARY_PATH",  dsp_path.c_str(), 1);
+    setenv("ADSP_LIBRARY_PATH", dsp_path.c_str(), 1);
 
     /* 1. Open .hllm file & parse header + tensor table + tokenizer */
     FILE *fp = std::fopen(hllm_path.c_str(), "rb");
@@ -194,8 +269,13 @@ bool Runtime::load(const std::string &hllm_path, uint32_t max_seq_override, uint
     }
 
     /* 3. Build model cfg & stream all tensors directly into <= 120 MiB DMA-BUF banks */
-    const uint32_t max_seq = (max_seq_override > 0 && max_seq_override <= hdr_.max_seq)
-                             ? max_seq_override : std::min<uint32_t>(hdr_.max_seq, 2048u);
+    const uint32_t max_seq = (max_seq_override > 0)
+                             ? max_seq_override : std::min<uint32_t>(hdr_.max_seq, 4096u);
+    if (max_seq_override > hdr_.max_seq) {
+        std::fprintf(stderr,
+            "[hex-llm] Warning: requested ctx-size %u exceeds model native max_seq %u (extending RoPE table)\n",
+            max_seq_override, hdr_.max_seq);
+    }
 
     std::memset(&cfg_, 0, sizeof(cfg_));
     cfg_.vocab_size   = hdr_.vocab_padded;
@@ -410,10 +490,12 @@ void Runtime::unload() {
     hidden_cpu_ptr_ = nullptr;
     total_dmabuf_bytes_ = 0;
     total_weight_bytes_ = 0;
+    kv_tokens_.clear();
     loaded_ = false;
 }
 
 bool Runtime::reset_kv() {
+    kv_tokens_.clear();
     if (!loaded_) return false;
     return dsp_invoke(HEXRT_LLM_METHOD_RESET_KV, 0, 0, nullptr) == 0;
 }
@@ -450,7 +532,19 @@ const float *Runtime::forward_tokens(const int32_t *tokens, uint32_t n_tokens, u
     int rc = dsp_invoke(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1, pra);
     if (rc != 0) {
         std::fprintf(stderr, "[hex-llm] FORWARD_TOKENS failed: 0x%x\n", rc);
+        kv_tokens_.clear();
         return nullptr;
+    }
+
+    if (stop_after_layer == 0) {
+        if (start_pos <= kv_tokens_.size()) {
+            kv_tokens_.resize((size_t)start_pos + n_tokens);
+            for (uint32_t i = 0; i < n_tokens; i++) {
+                kv_tokens_[(size_t)start_pos + i] = tokens[i];
+            }
+        } else {
+            kv_tokens_.clear();
+        }
     }
 
     if (stats_out) *stats_out = st;
@@ -550,23 +644,39 @@ std::string Runtime::generate(const std::vector<int32_t> &prompt_tokens,
                               const GenerateConfig &cfg,
                               const std::function<bool(const std::string &, int32_t)> &on_piece,
                               GenerateStats *stats_out,
-                              uint32_t start_pos) {
+                              uint32_t start_pos,
+                              bool use_prefix_cache) {
     GenerateStats gs{};
     if (!loaded_ || prompt_tokens.empty()) {
         if (stats_out) *stats_out = gs;
         return "";
     }
 
+    size_t prefix_skip = 0;
+    if (use_prefix_cache && start_pos == 0) {
+        prefix_skip = prefix_match_len(prompt_tokens);
+        if (prefix_skip == 0) {
+            reset_kv();
+        }
+    }
+
     std::mt19937_64 rng(cfg.sampler.seed ? cfg.sampler.seed : 42u);
     std::vector<int32_t> history = prompt_tokens;
     gs.prompt_tokens = (int)prompt_tokens.size();
+    gs.cached_tokens = (int)prefix_skip;
 
-    /* 1. Prefill prompt in chunks of <= 64 tokens (matches HMX W8A8 64-row native tile!) */
+    /* 1. Prefill uncached prompt suffix in chunks of <= 64 tokens (matches HMX W8A8 64-row native tile!) */
     auto t_pf0 = Clock::now();
-    uint32_t pos = start_pos;
+    uint32_t pos = start_pos + (uint32_t)prefix_skip;
     const float *logits = nullptr;
     const uint32_t chunk_sz = 64;
-    for (size_t off = 0; off < prompt_tokens.size(); off += chunk_sz) {
+    const size_t uncached_n = prompt_tokens.size() - prefix_skip;
+    for (size_t off = prefix_skip; off < prompt_tokens.size(); off += chunk_sz) {
+        if (cfg.cancel_flag && cfg.cancel_flag->load(std::memory_order_relaxed)) {
+            gs.finish_reason = "stop";
+            if (stats_out) *stats_out = gs;
+            return "";
+        }
         uint32_t n = (uint32_t)std::min<size_t>(chunk_sz, prompt_tokens.size() - off);
         bool is_last = (off + n == prompt_tokens.size());
         hexrt_llm_fwd_stats_t st{};
@@ -579,7 +689,7 @@ std::string Runtime::generate(const std::vector<int32_t> &prompt_tokens,
         pos += n;
     }
     gs.prefill_ms  = ms_since(t_pf0);
-    gs.prefill_tps = gs.prefill_ms > 0.0 ? (1000.0 * gs.prompt_tokens / gs.prefill_ms) : 0.0;
+    gs.prefill_tps = (gs.prefill_ms > 0.0 && uncached_n > 0) ? (1000.0 * (double)uncached_n / gs.prefill_ms) : 0.0;
 
     /* 2. Autoregressive decode loop (1 single FastRPC kick per token!) */
     StreamDecoder decoder(tok_);
@@ -589,6 +699,10 @@ std::string Runtime::generate(const std::vector<int32_t> &prompt_tokens,
     auto t_dec0 = Clock::now();
     int decode_calls = 0;
     for (int step = 0; step < cfg.max_tokens; step++) {
+        if (cfg.cancel_flag && cfg.cancel_flag->load(std::memory_order_relaxed)) {
+            gs.finish_reason = "stop";
+            break;
+        }
         int32_t next_tok = sample(logits, cfg.sampler, history, rng);
         if (!cfg.ignore_eos && tok_.is_stop_token(next_tok)) {
             gs.finish_reason = "stop";

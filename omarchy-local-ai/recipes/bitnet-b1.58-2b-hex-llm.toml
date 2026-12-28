@@ -1,0 +1,31 @@
+# Microsoft BitNet b1.58 2B 4T running bare-metal on Snapdragon X1 Hexagon HTP v73 via hex-llm v2.
+# Uses < 1.2 GiB of the 3.5 GiB CDSP window at full 4096 native context (~58 tok/s decode, ~858 tok/s pp64).
+name = "BitNet b1.58 2B 4T"
+vendor = "microsoft"
+architecture = "dense"
+runtime = "hex-llm"
+download_gib = 1.1
+
+[[artifacts]]
+repo = "microsoft/bitnet-b1.58-2B-4T"
+revision = "04c3b9ad9361b824064a1f25ea60a8be9599b127"
+license = "mit"
+files = [
+  "config.json",
+  "generation_config.json",
+  "model.safetensors",
+  "tokenizer.json",
+  "tokenizer_config.json",
+]
+dest = "bitnet-b1.58-2B-4T"
+model = "."
+
+[sampling]
+temperature = 0.6
+top_p = 0.9
+top_k = 40
+
+[[variant]]
+ctx = 4096
+peak_ram_gib = 2.0
+peak_gpu_gib = 1.2

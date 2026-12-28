@@ -5,6 +5,7 @@
 #include "hexrt/llm_abi.h"
 #include "hex_llm_tokenizer.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <random>
@@ -28,10 +29,12 @@ struct GenerateConfig {
     SamplerConfig            sampler;
     std::vector<std::string> stop_strings;
     bool                     ignore_eos = false;
+    const std::atomic<bool> *cancel_flag = nullptr;
 };
 
 struct GenerateStats {
     int      prompt_tokens     = 0;
+    int      cached_tokens     = 0;
     int      generated_tokens  = 0;
     double   prefill_ms        = 0.0;
     double   decode_ms         = 0.0;
@@ -47,6 +50,9 @@ struct GenerateStats {
     uint64_t dsp_total_us      = 0;
     std::string finish_reason  = "stop";
 };
+
+/* Pure helper: longest common prefix clamped to prompt.size() - 1 (always leaves >=1 token to forward) */
+size_t compute_prefix_match(const std::vector<int32_t> &cached, const std::vector<int32_t> &prompt);
 
 class Runtime {
 public:
@@ -69,12 +75,18 @@ public:
     int32_t sample(const float *logits, const SamplerConfig &sc,
                    const std::vector<int32_t> &history, std::mt19937_64 &rng) const;
 
-    /* High-level streaming generation (resets KV if start_pos == 0) */
+    /* High-level streaming generation (reuses matching KV prefix when use_prefix_cache=true and start_pos==0) */
     std::string generate(const std::vector<int32_t> &prompt_tokens,
                          const GenerateConfig &cfg,
                          const std::function<bool(const std::string &piece, int32_t tok_id)> &on_piece,
                          GenerateStats *stats_out = nullptr,
-                         uint32_t start_pos = 0);
+                         uint32_t start_pos = 0,
+                         bool use_prefix_cache = false);
+
+    size_t prefix_match_len(const std::vector<int32_t> &prompt_tokens) const {
+        return compute_prefix_match(kv_tokens_, prompt_tokens);
+    }
+    const std::vector<int32_t> &kv_tokens() const { return kv_tokens_; }
 
     bool is_loaded() const { return loaded_; }
     const hllm_header_t &header() const { return hdr_; }
@@ -115,6 +127,7 @@ private:
     float *hidden_cpu_ptr_  = nullptr;
     size_t total_dmabuf_bytes_ = 0;
     size_t total_weight_bytes_ = 0;
+    std::vector<int32_t> kv_tokens_;
 };
 
 } // namespace hexllm

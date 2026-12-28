@@ -3,11 +3,13 @@
 #include <arpa/inet.h>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <netinet/in.h>
@@ -23,7 +25,26 @@ namespace {
 std::atomic<bool> g_stop_server{false};
 
 void on_signal(int) {
-    g_stop_server.store(true);
+    g_stop_server.store(true, std::memory_order_relaxed);
+}
+
+std::string trim_http_ws(const std::string &s) {
+    size_t a = 0;
+    while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++;
+    size_t b = s.size();
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--;
+    return s.substr(a, b - a);
+}
+
+bool constant_time_equal(const std::string &a, const std::string &b) {
+    const size_t max_len = std::max(a.size(), b.size());
+    volatile uint8_t diff = (a.size() != b.size()) ? 1u : 0u;
+    for (size_t i = 0; i < max_len; i++) {
+        uint8_t ca = (i < a.size()) ? (uint8_t)a[i] : 0u;
+        uint8_t cb = (i < b.size()) ? (uint8_t)b[i] : 0u;
+        diff |= (uint8_t)(ca ^ cb);
+    }
+    return diff == 0u;
 }
 
 /* ============================================================================
@@ -214,14 +235,18 @@ bool send_all(int fd, const void *data, size_t len) {
     return true;
 }
 
-void send_http_json(int fd, int status, const char *status_text, const std::string &body) {
+void send_http_json(int fd, int status, const char *status_text, const std::string &body,
+                    const char *extra_headers = nullptr) {
     std::ostringstream oss;
     oss << "HTTP/1.1 " << status << " " << status_text << "\r\n"
         << "Content-Type: application/json\r\n"
         << "Access-Control-Allow-Origin: *\r\n"
         << "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
-        << "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-        << "Content-Length: " << body.size() << "\r\n"
+        << "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n";
+    if (extra_headers && extra_headers[0]) {
+        oss << extra_headers;
+    }
+    oss << "Content-Length: " << body.size() << "\r\n"
         << "Connection: close\r\n\r\n"
         << body;
     std::string resp = oss.str();
@@ -238,7 +263,8 @@ void send_sse_headers(int fd) {
     send_all(fd, hdr, std::strlen(hdr));
 }
 
-bool read_http_request(int fd, std::string &method, std::string &path, std::string &body) {
+bool read_http_request(int fd, std::string &method, std::string &path,
+                       std::map<std::string, std::string> &headers, std::string &body) {
     std::string buf;
     char tmp[4096];
     size_t hdr_end = std::string::npos;
@@ -262,36 +288,74 @@ bool read_http_request(int fd, std::string &method, std::string &path, std::stri
     size_t qpos = path.find('?');
     if (qpos != std::string::npos) path.resize(qpos);
 
+    headers.clear();
     size_t content_len = 0;
     std::string line;
     std::getline(iss, line);
     while (std::getline(iss, line)) {
-        std::string lower = line;
-        for (auto &ch : lower) ch = (char)std::tolower((unsigned char)ch);
-        if (lower.rfind("content-length:", 0) == 0) {
-            content_len = (size_t)std::strtoull(lower.c_str() + 15, nullptr, 10);
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string key = trim_http_ws(line.substr(0, colon));
+        for (auto &ch : key) ch = (char)std::tolower((unsigned char)ch);
+        std::string val = trim_http_ws(line.substr(colon + 1));
+        if (!key.empty()) headers[key] = val;
+        if (key == "content-length") {
+            content_len = (size_t)std::strtoull(val.c_str(), nullptr, 10);
         }
     }
+
+    static constexpr size_t kMaxBodyBytes = 8u * 1024u * 1024u;
+    if (content_len > kMaxBodyBytes) return false;
 
     while (body.size() < content_len) {
         ssize_t n = recv(fd, tmp, sizeof(tmp), 0);
         if (n <= 0) break;
         body.append(tmp, (size_t)n);
+        if (body.size() > kMaxBodyBytes) return false;
     }
-    if (body.size() > content_len && content_len > 0) body.resize(content_len);
+    if (body.size() > content_len) body.resize(content_len);
     return true;
 }
 
-GenerateConfig parse_gen_config(const JsonVal &j) {
+bool extract_messages_from_obj(const JsonVal &req, std::vector<ChatMessage> &cm) {
+    const auto *msgs = req.get("messages");
+    if (!msgs || !msgs->is_array()) return false;
+    cm.clear();
+    for (const auto &m : msgs->as_array()) {
+        if (!m.is_object()) continue;
+        const auto *r = m.get("role");
+        const auto *c = m.get("content");
+        if (!r || !r->is_str() || !c) continue;
+        if (c->is_str()) {
+            cm.push_back({ r->as_str(), c->as_str() });
+        } else if (c->is_array()) {
+            std::string joined;
+            for (const auto &part : c->as_array()) {
+                if (!part.is_object()) continue;
+                const auto *pt = part.get("type");
+                const auto *tx = part.get("text");
+                if (tx && tx->is_str() && (!pt || !pt->is_str() || pt->as_str() == "text")) {
+                    if (!joined.empty()) joined.push_back('\n');
+                    joined += tx->as_str();
+                }
+            }
+            cm.push_back({ r->as_str(), std::move(joined) });
+        }
+    }
+    return true;
+}
+
+GenerateConfig parse_gen_config(const JsonVal &j, const SamplerConfig &default_sampler) {
     GenerateConfig gc{};
+    gc.sampler = default_sampler;
     if (const auto *v = j.get("max_tokens"))            gc.max_tokens = std::max(1, (int)v->as_num(256));
     if (const auto *v = j.get("max_completion_tokens")) gc.max_tokens = std::max(1, (int)v->as_num(256));
-    if (const auto *v = j.get("temperature"))           gc.sampler.temperature = (float)v->as_num(0.6);
-    if (const auto *v = j.get("top_p"))                 gc.sampler.top_p = (float)v->as_num(0.9);
-    if (const auto *v = j.get("min_p"))                 gc.sampler.min_p = (float)v->as_num(0.05);
-    if (const auto *v = j.get("top_k"))                 gc.sampler.top_k = (int)v->as_num(40);
-    if (const auto *v = j.get("repetition_penalty"))    gc.sampler.repeat_penalty = (float)v->as_num(1.1);
-    if (const auto *v = j.get("seed"))                  gc.sampler.seed = (uint64_t)v->as_num(42);
+    if (const auto *v = j.get("temperature"))           gc.sampler.temperature = (float)v->as_num(default_sampler.temperature);
+    if (const auto *v = j.get("top_p"))                 gc.sampler.top_p = (float)v->as_num(default_sampler.top_p);
+    if (const auto *v = j.get("min_p"))                 gc.sampler.min_p = (float)v->as_num(default_sampler.min_p);
+    if (const auto *v = j.get("top_k"))                 gc.sampler.top_k = (int)v->as_num(default_sampler.top_k);
+    if (const auto *v = j.get("repetition_penalty"))    gc.sampler.repeat_penalty = (float)v->as_num(default_sampler.repeat_penalty);
+    if (const auto *v = j.get("seed"))                  gc.sampler.seed = (uint64_t)v->as_num((double)default_sampler.seed);
     if (const auto *v = j.get("stop")) {
         if (v->is_str()) gc.stop_strings.push_back(v->as_str());
         else if (v->is_array()) {
@@ -303,11 +367,71 @@ GenerateConfig parse_gen_config(const JsonVal &j) {
 
 } // namespace
 
+bool load_api_key_from_file(const std::string &path, std::string &key_out, std::string &err_out) {
+    std::ifstream in(path, std::ios::in | std::ios::binary);
+    if (!in) {
+        err_out = "Failed to open API key file: " + path;
+        return false;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    std::string raw = ss.str();
+    while (!raw.empty() && (raw.back() == '\n' || raw.back() == '\r')) {
+        raw.pop_back();
+    }
+    if (raw.empty()) {
+        err_out = "API key file is empty: " + path;
+        return false;
+    }
+    if (raw.find('\n') != std::string::npos || raw.find('\r') != std::string::npos) {
+        err_out = "API key file contains multiple lines: " + path;
+        return false;
+    }
+    key_out = std::move(raw);
+    return true;
+}
+
+bool verify_bearer_auth(const std::string &expected_key, const std::string &auth_header) {
+    if (expected_key.empty()) return true;
+    std::string trimmed = trim_http_ws(auth_header);
+    if (trimmed.size() < 7) return false;
+    std::string scheme = trimmed.substr(0, 7);
+    for (auto &ch : scheme) ch = (char)std::tolower((unsigned char)ch);
+    if (scheme != "bearer ") return false;
+    std::string token = trim_http_ws(trimmed.substr(7));
+    if (token.empty()) return false;
+    return constant_time_equal(expected_key, token);
+}
+
+bool extract_chat_messages_json(const std::string &body, std::vector<ChatMessage> &out) {
+    JsonVal req;
+    JsonParser parser{ body, 0 };
+    if (!parser.parse(req) || !req.is_object()) return false;
+    return extract_messages_from_obj(req, out);
+}
+
 int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
+    std::string active_key;
+    if (!cfg.api_key_file.empty()) {
+        std::string err;
+        if (!load_api_key_from_file(cfg.api_key_file, active_key, err)) {
+            std::fprintf(stderr, "[hex-llm] %s\n", err.c_str());
+            return 1;
+        }
+    } else if (!cfg.api_key.empty()) {
+        active_key = cfg.api_key;
+    } else if (const char *env_key = std::getenv("HEX_LLM_API_KEY"); env_key && env_key[0]) {
+        active_key = env_key;
+    }
+
     signal(SIGPIPE, SIG_IGN);
-    signal(SIGINT,  on_signal);
-    signal(SIGTERM, on_signal);
-    g_stop_server.store(false);
+    struct sigaction sa{};
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0; /* No SA_RESTART so accept() unblocks immediately on SIGINT/SIGTERM */
+    sigaction(SIGINT,  &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+    g_stop_server.store(false, std::memory_order_relaxed);
 
     int srv = socket(AF_INET, SOCK_STREAM, 0);
     if (srv < 0) {
@@ -319,7 +443,7 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
 
     struct timeval tv{};
     tv.tv_sec = 0;
-    tv.tv_usec = 250000; /* 250ms accept timeout so Ctrl-C exits promptly */
+    tv.tv_usec = 250000; /* 250ms accept timeout fallback */
     setsockopt(srv, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
     sockaddr_in addr{};
@@ -344,16 +468,21 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
     const std::string model_id = cfg.model_alias.empty() ? std::string(rt.header().model_name) : cfg.model_alias;
     std::fprintf(stderr,
         "[hex-llm] OpenAI-compatible server listening on http://%s:%d\n"
-        "[hex-llm]   model=%s | backend=bare-metal-hexagon-v73-hvx (zero QAIRT)\n"
+        "[hex-llm]   model=%s | backend=bare-metal-hexagon-v73-hvx (zero QAIRT) | auth=%s | prefix_cache=%s\n"
         "[hex-llm]   endpoints: GET /health, GET /v1/models, POST /v1/completions, POST /v1/chat/completions\n",
-        cfg.host.c_str(), cfg.port, model_id.c_str());
+        cfg.host.c_str(), cfg.port, model_id.c_str(),
+        active_key.empty() ? "disabled" : "bearer",
+        cfg.prefix_cache ? "on" : "off");
 
     std::mutex rt_mtx;
     uint64_t req_seq = 0;
 
-    while (!g_stop_server.load()) {
+    while (!g_stop_server.load(std::memory_order_relaxed)) {
         int cfd = accept(srv, nullptr, nullptr);
-        if (cfd < 0) continue;
+        if (cfd < 0) {
+            if (errno == EINTR && g_stop_server.load(std::memory_order_relaxed)) break;
+            continue;
+        }
 
         /* Blocking socket timeout on client */
         struct timeval ctv{};
@@ -361,7 +490,8 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
         setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &ctv, sizeof(ctv));
 
         std::string method, path, body;
-        if (!read_http_request(cfd, method, path, body)) {
+        std::map<std::string, std::string> headers;
+        if (!read_http_request(cfd, method, path, headers, body)) {
             close(cfd);
             continue;
         }
@@ -372,7 +502,7 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
             continue;
         }
 
-        if (method == "GET" && (path == "/health" || path == "/")) {
+        if (method == "GET" && path == "/health") {
             std::ostringstream oss;
             oss << "{\"status\":\"ok\","
                 << "\"backend\":\"bare-metal-hexagon-v73-hvx\","
@@ -384,6 +514,19 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
             send_http_json(cfd, 200, "OK", oss.str());
             close(cfd);
             continue;
+        }
+
+        if (!active_key.empty()) {
+            auto it = headers.find("authorization");
+            const std::string auth_val = (it == headers.end()) ? std::string() : it->second;
+            if (!verify_bearer_auth(active_key, auth_val)) {
+                send_http_json(
+                    cfd, 401, "Unauthorized",
+                    "{\"error\":{\"message\":\"Invalid or missing API key\",\"type\":\"authentication_error\"}}",
+                    "WWW-Authenticate: Bearer\r\n");
+                close(cfd);
+                continue;
+            }
         }
 
         if (method == "GET" && path == "/v1/models") {
@@ -408,25 +551,17 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
 
             const bool is_chat = (path == "/v1/chat/completions");
             const bool stream  = req.get("stream") ? req.get("stream")->as_bool(false) : false;
-            GenerateConfig gc  = parse_gen_config(req);
+            GenerateConfig gc  = parse_gen_config(req, cfg.default_sampler);
+            gc.cancel_flag     = &g_stop_server;
 
             std::string prompt;
             bool add_bos = false;
             if (is_chat) {
-                const auto *msgs = req.get("messages");
-                if (!msgs || !msgs->is_array()) {
+                std::vector<ChatMessage> cm;
+                if (!extract_messages_from_obj(req, cm)) {
                     send_http_json(cfd, 400, "Bad Request", "{\"error\":{\"message\":\"Missing messages array\"}}");
                     close(cfd);
                     continue;
-                }
-                std::vector<ChatMessage> cm;
-                for (const auto &m : msgs->as_array()) {
-                    if (!m.is_object()) continue;
-                    const auto *r = m.get("role");
-                    const auto *c = m.get("content");
-                    if (r && r->is_str() && c && c->is_str()) {
-                        cm.push_back({ r->as_str(), c->as_str() });
-                    }
                 }
                 prompt = rt.tokenizer().format_chat(cm, true);
             } else {
@@ -449,7 +584,9 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                 continue;
             }
 
-            rt.reset_kv();
+            if (!cfg.prefix_cache) {
+                rt.reset_kv();
+            }
             const std::string cid = (is_chat ? "chatcmpl-hex-" : "cmpl-hex-") + std::to_string(++req_seq);
             const long created    = (long)std::time(nullptr);
 
@@ -471,18 +608,26 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                     }
                     std::string s = ev.str();
                     return send_all(cfd, s.data(), s.size());
-                }, &gs, 0);
+                }, &gs, 0, cfg.prefix_cache);
 
                 std::ostringstream fin;
                 if (is_chat) {
                     fin << "data: {\"id\":\"" << cid << "\",\"object\":\"chat.completion.chunk\","
                         << "\"created\":" << created << ",\"model\":\"" << json_escape(model_id) << "\","
-                        << "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" << gs.finish_reason << "\"}]}\n\n"
+                        << "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" << gs.finish_reason << "\"}],"
+                        << "\"usage\":{\"prompt_tokens\":" << gs.prompt_tokens
+                        << ",\"completion_tokens\":" << gs.generated_tokens
+                        << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens)
+                        << ",\"prompt_tokens_details\":{\"cached_tokens\":" << gs.cached_tokens << "}}}\n\n"
                         << "data: [DONE]\n\n";
                 } else {
                     fin << "data: {\"id\":\"" << cid << "\",\"object\":\"text_completion\","
                         << "\"created\":" << created << ",\"model\":\"" << json_escape(model_id) << "\","
-                        << "\"choices\":[{\"index\":0,\"text\":\"\",\"finish_reason\":\"" << gs.finish_reason << "\"}]}\n\n"
+                        << "\"choices\":[{\"index\":0,\"text\":\"\",\"finish_reason\":\"" << gs.finish_reason << "\"}],"
+                        << "\"usage\":{\"prompt_tokens\":" << gs.prompt_tokens
+                        << ",\"completion_tokens\":" << gs.generated_tokens
+                        << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens)
+                        << ",\"prompt_tokens_details\":{\"cached_tokens\":" << gs.cached_tokens << "}}}\n\n"
                         << "data: [DONE]\n\n";
                 }
                 std::string fs = fin.str();
@@ -492,7 +637,7 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
             }
 
             GenerateStats gs{};
-            std::string text = rt.generate(ptoks, gc, nullptr, &gs, 0);
+            std::string text = rt.generate(ptoks, gc, nullptr, &gs, 0, cfg.prefix_cache);
 
             std::ostringstream resp;
             if (is_chat) {
@@ -502,7 +647,8 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                      << json_escape(text) << "\"},\"finish_reason\":\"" << gs.finish_reason << "\"}],"
                      << "\"usage\":{\"prompt_tokens\":" << gs.prompt_tokens
                      << ",\"completion_tokens\":" << gs.generated_tokens
-                     << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens) << "},"
+                     << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens)
+                     << ",\"prompt_tokens_details\":{\"cached_tokens\":" << gs.cached_tokens << "}},"
                      << "\"timings\":{\"prefill_ms\":" << gs.prefill_ms
                      << ",\"prefill_tps\":" << gs.prefill_tps
                      << ",\"decode_ms\":" << gs.decode_ms
@@ -514,7 +660,8 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                      << "\",\"finish_reason\":\"" << gs.finish_reason << "\"}],"
                      << "\"usage\":{\"prompt_tokens\":" << gs.prompt_tokens
                      << ",\"completion_tokens\":" << gs.generated_tokens
-                     << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens) << "},"
+                     << ",\"total_tokens\":" << (gs.prompt_tokens + gs.generated_tokens)
+                     << ",\"prompt_tokens_details\":{\"cached_tokens\":" << gs.cached_tokens << "}},"
                      << "\"timings\":{\"prefill_ms\":" << gs.prefill_ms
                      << ",\"prefill_tps\":" << gs.prefill_tps
                      << ",\"decode_ms\":" << gs.decode_ms

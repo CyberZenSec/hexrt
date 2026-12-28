@@ -46,10 +46,16 @@ void print_usage() {
         "  --top-k <int>            Top-k sampling (default: 40)\n"
         "  --repeat-penalty <float> Repetition penalty (default: 1.1)\n"
         "  --seed <uint64>          RNG seed (default: 42)\n"
-        "  --max-seq <int>          KV cache max sequence length (default: 2048)\n"
+        "  --max-seq <int>          KV cache max sequence length (alias: --ctx-size, default: model native up to 4096)\n"
+        "  --ctx-size <int>         Alias for --max-seq\n"
         "  --threads <1..4>         Hexagon HVX hardware threads (default: 4)\n"
         "  --host <ip>              Bind host for 'serve' (default: 127.0.0.1)\n"
         "  --port <port>            Bind port for 'serve' (default: 8090)\n"
+        "  --alias <name>           Model ID advertised by /v1/models (alias: --model-alias)\n"
+        "  --prepared-dir <dir>     Directory holding prepared model.hllm (used when -m is raw HF/GGUF)\n"
+        "  --api-key-file <path>    Require Bearer token read from file (recommended for serve)\n"
+        "  --api-key <key>          Require literal Bearer token (or HEX_LLM_API_KEY env)\n"
+        "  --no-prefix-cache        Disable KV prefix reuse across requests in 'serve'/'chat'\n"
         "  --pp <N>                 Prefill tokens for 'bench' (default: 64)\n"
         "  --tg <N>                 Decode tokens for 'bench' (default: 64)\n"
     );
@@ -90,10 +96,11 @@ int main(int argc, char **argv) {
     }
 
     std::string model_path;
+    std::string prepared_dir;
     std::string prompt;
     std::string system_prompt = "You are a helpful, concise assistant running bare-metal on a Qualcomm Hexagon v73 NPU.";
     bool use_chat = false;
-    uint32_t max_seq = 2048;
+    uint32_t max_seq = 0;
     uint32_t n_threads = 4;
     int pp_tokens = 64;
     int tg_tokens = 64;
@@ -110,31 +117,44 @@ int main(int argc, char **argv) {
             }
             return argv[++i];
         };
-        if (a == "-m" || a == "--model")           model_path = need(a.c_str());
-        else if (a == "-p" || a == "--prompt")     prompt = need(a.c_str());
-        else if (a == "-n" || a == "--max-tokens") gc.max_tokens = std::stoi(need(a.c_str()));
-        else if (a == "--chat")                    use_chat = true;
-        else if (a == "--system")                  system_prompt = need(a.c_str());
-        else if (a == "--temp")                    gc.sampler.temperature = std::stof(need(a.c_str()));
-        else if (a == "--top-p")                   gc.sampler.top_p = std::stof(need(a.c_str()));
-        else if (a == "--top-k")                   gc.sampler.top_k = std::stoi(need(a.c_str()));
-        else if (a == "--repeat-penalty")          gc.sampler.repeat_penalty = std::stof(need(a.c_str()));
-        else if (a == "--seed")                    gc.sampler.seed = std::stoull(need(a.c_str()));
-        else if (a == "--max-seq")                 max_seq = (uint32_t)std::stoul(need(a.c_str()));
-        else if (a == "--threads")                 n_threads = (uint32_t)std::stoul(need(a.c_str()));
-        else if (a == "--host")                    sc.host = need(a.c_str());
-        else if (a == "--port")                    sc.port = std::stoi(need(a.c_str()));
-        else if (a == "--model-alias")             sc.model_alias = need(a.c_str());
-        else if (a == "--pp")                      pp_tokens = std::stoi(need(a.c_str()));
-        else if (a == "--tg")                      tg_tokens = std::stoi(need(a.c_str()));
+        if (a == "-m" || a == "--model")                 model_path = need(a.c_str());
+        else if (a == "-p" || a == "--prompt")           prompt = need(a.c_str());
+        else if (a == "-n" || a == "--max-tokens")       gc.max_tokens = std::stoi(need(a.c_str()));
+        else if (a == "--chat")                          use_chat = true;
+        else if (a == "--system")                        system_prompt = need(a.c_str());
+        else if (a == "--temp")                          gc.sampler.temperature = std::stof(need(a.c_str()));
+        else if (a == "--top-p")                         gc.sampler.top_p = std::stof(need(a.c_str()));
+        else if (a == "--top-k")                         gc.sampler.top_k = std::stoi(need(a.c_str()));
+        else if (a == "--repeat-penalty")                gc.sampler.repeat_penalty = std::stof(need(a.c_str()));
+        else if (a == "--seed")                          gc.sampler.seed = std::stoull(need(a.c_str()));
+        else if (a == "--max-seq" || a == "--ctx-size")  max_seq = (uint32_t)std::stoul(need(a.c_str()));
+        else if (a == "--threads")                       n_threads = (uint32_t)std::stoul(need(a.c_str()));
+        else if (a == "--host")                          sc.host = need(a.c_str());
+        else if (a == "--port")                          sc.port = std::stoi(need(a.c_str()));
+        else if (a == "--model-alias" || a == "--alias") sc.model_alias = need(a.c_str());
+        else if (a == "--prepared-dir")                  prepared_dir = need(a.c_str());
+        else if (a == "--api-key-file")                  sc.api_key_file = need(a.c_str());
+        else if (a == "--api-key")                       sc.api_key = need(a.c_str());
+        else if (a == "--no-prefix-cache")               sc.prefix_cache = false;
+        else if (a == "--pp")                            pp_tokens = std::stoi(need(a.c_str()));
+        else if (a == "--tg")                            tg_tokens = std::stoi(need(a.c_str()));
         else {
             std::fprintf(stderr, "Unknown argument: %s\n", a.c_str());
             return 1;
         }
     }
 
+    if (!prepared_dir.empty()) {
+        /* If -m was omitted or points to raw weights (not a .hllm file), prefer prepared_dir. */
+        bool is_hllm = model_path.size() >= 5 &&
+                       model_path.compare(model_path.size() - 5, 5, ".hllm") == 0;
+        if (model_path.empty() || !is_hllm) {
+            model_path = prepared_dir;
+        }
+    }
+
     if (model_path.empty()) {
-        std::fprintf(stderr, "Error: -m <model.hllm> is required.\n");
+        std::fprintf(stderr, "Error: -m <model.hllm> (or --prepared-dir <dir>) is required.\n");
         return 1;
     }
 
@@ -144,6 +164,7 @@ int main(int argc, char **argv) {
     }
 
     if (cmd == "serve") {
+        sc.default_sampler = gc.sampler;
         return hexllm::run_openai_server(rt, sc);
     }
 
@@ -274,7 +295,7 @@ int main(int argc, char **argv) {
             msgs.push_back({ "user", line });
             std::string formatted = rt.tokenizer().format_chat(msgs, true);
             auto ptoks = rt.tokenizer().encode(formatted, false, true);
-            rt.reset_kv();
+            if (!sc.prefix_cache) rt.reset_kv();
 
             std::printf("hex> ");
             std::fflush(stdout);
@@ -283,8 +304,9 @@ int main(int argc, char **argv) {
                 std::fwrite(piece.data(), 1, piece.size(), stdout);
                 std::fflush(stdout);
                 return true;
-            }, &gs, 0);
-            std::printf("\n[%.1f tok/s | %d tok]\n\n", gs.decode_tps, gs.generated_tokens);
+            }, &gs, 0, sc.prefix_cache);
+            std::printf("\n[%.1f tok/s | %d tok | cached %d/%d]\n\n",
+                        gs.decode_tps, gs.generated_tokens, gs.cached_tokens, gs.prompt_tokens);
             msgs.push_back({ "assistant", reply });
         }
         return 0;
