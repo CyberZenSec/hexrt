@@ -2478,6 +2478,7 @@ static void hvx_q4_gemm_batch_worker(uint32_t tid, uint32_t n_threads, void *arg
 
 #define HMX_MAX_BATCH_M    64u
 #define HMX_MAX_GRP_TILES  80u   /* 80 K-tiles = 2560 K-elems: 1 group for d=2560, 3x72 for ff=6912 */
+#define Q4_HMX_GRP_TILES   32u   /* 32 K-tiles = 1024 K-elems: 1 HMX deep burst, 640 KB double-buf DMA */
 #define HMX_TILE_SIZE      2048u
 #define HMX_WT_TILE_SIZE   1024u
 #define HMX_BIAS_BANK_SIZE 256u
@@ -2673,6 +2674,121 @@ static void hvx_unpack_2bit_block_to_hmx(
     hmx_emit_bitnet_bias_32(vrs[3], sw3, l13, dscales_dst + 96u, (HVX_Vector *)(bias_dst + 3u * 512u));
 }
 
+/* Unpack 128-row block-32 Q4_0 weight slice (n_kt <= 32 tiles, 2560 B/tile) directly into
+ * 2 paired 64-col HMX weight.b:deep buffers + 4 bias banks + 4 scaled FP32 row_scale vectors.
+ * Each row's 4-bit weights across n_kt blocks are rescaled into signed int8 [-127..+127]
+ * relative to the per-row group max scale S_grp = max_{kt} |s_w[r, kt]| using 7-bit signed
+ * block multipliers m = round(127 * s_w / S_grp) and rounded >>3 shift (0 shuffles needed!). */
+__attribute__((noinline))
+static void hvx_unpack_q4_block_to_hmx(
+    const HVX_Vector * restrict raw_tiles,  /* n_kt * 20 HVX vectors (2560 B/tile) */
+    uint8_t          * restrict wt_dst,     /* 2 * n_kt * 2048 B (pair0, pair1), 2048B-aligned */
+    uint8_t          * restrict bias_dst,   /* 4 * 512 B, 256B-aligned */
+    float            * restrict dscales_dst,/* 128 floats */
+    uint32_t                    n_kt)
+{
+    const HVX_Vector v_absmask  = Q6_V_vsplat_R(0x7FFFFFFF);
+    const HVX_Vector v_signmask = Q6_V_vsplat_R((int32_t)0x80000000u);
+    const HVX_Vector v_eps      = vsplat_f32(1e-12f);
+    const HVX_Vector v_127f     = vsplat_f32(127.0f);
+    const HVX_Vector v_8_127f   = vsplat_f32(8.0f / 127.0f);
+    const HVX_Vector v_0p5      = vsplat_f32(0.5f);
+    const HVX_Vector v_127i     = Q6_V_vsplat_R(127);
+    const HVX_Vector v_n127i    = Q6_V_vsplat_R(-127);
+    const HVX_Vector v_0xff     = Q6_V_vsplat_R(0xFF);
+    const HVX_Vector v0f        = Q6_Vb_vsplat_R(0x0F);
+    const HVX_Vector v8         = Q6_Vb_vsplat_R(8);
+    const HVX_Vector v4h        = Q6_Vh_vsplat_R(4);
+    const HVX_Vector v_ones     = Q6_Vb_vsplat_R(1);
+    const HVX_Vector vzero      = Q6_V_vzero();
+
+    /* Pass 1: per-row group max absolute scale S_grp[sb] across n_kt blocks */
+    HVX_Vector smax0 = vzero, smax1 = vzero, smax2 = vzero, smax3 = vzero;
+    for (uint32_t kt = 0; kt < n_kt; kt++) {
+        const HVX_Vector *ws = raw_tiles + (size_t)kt * 20u + 16u;
+        smax0 = Q6_Vw_vmax_VwVw(smax0, Q6_V_vand_VV(ws[0], v_absmask));
+        smax1 = Q6_Vw_vmax_VwVw(smax1, Q6_V_vand_VV(ws[1], v_absmask));
+        smax2 = Q6_Vw_vmax_VwVw(smax2, Q6_V_vand_VV(ws[2], v_absmask));
+        smax3 = Q6_Vw_vmax_VwVw(smax3, Q6_V_vand_VV(ws[3], v_absmask));
+    }
+
+    HVX_Vector inv_s[4];
+    HVX_Vector rsc[4];
+    HVX_Vector smax[4] = { smax0, smax1, smax2, smax3 };
+    for (uint32_t sb = 0; sb < 4u; sb++) {
+        HVX_VectorPred nz = Q6_Q_vcmp_gt_VwVw(smax[sb], v_eps);
+        HVX_Vector safe   = Q6_V_vmux_QVV(nz, smax[sb], v_eps);
+        HVX_Vector inv    = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(v_127f, hvx_rcp_pos_f32(safe)));
+        inv_s[sb] = Q6_V_vmux_QVV(nz, inv, vzero);
+        rsc[sb]   = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(smax[sb], v_8_127f));
+    }
+
+    HVX_Vector sw[4] = { vzero, vzero, vzero, vzero };
+    HVX_Vector l1[4] = { vzero, vzero, vzero, vzero };
+
+    HVX_Vector *pair0 = (HVX_Vector *)wt_dst;
+    HVX_Vector *pair1 = (HVX_Vector *)(wt_dst + (size_t)n_kt * HMX_TILE_SIZE);
+
+    /* Pass 2: rescale 4-bit nibbles -> int8 HMX weight.b:deep tiles (zero shuffles!) */
+    for (uint32_t kt = 0; kt < n_kt; kt++) {
+        const HVX_Vector *tv = raw_tiles + (size_t)kt * 20u;
+        const HVX_Vector *ws = tv + 16u;
+        HVX_Vector *dst_sb[4] = {
+            pair0 + (size_t)kt * 16u + 0u,
+            pair0 + (size_t)kt * 16u + 8u,
+            pair1 + (size_t)kt * 16u + 0u,
+            pair1 + (size_t)kt * 16u + 8u,
+        };
+
+        for (uint32_t sb = 0; sb < 4u; sb++) {
+            HVX_Vector vf   = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(ws[sb], inv_s[sb]));
+            HVX_Vector half = Q6_V_vor_VV(Q6_V_vand_VV(vf, v_signmask), v_0p5);
+            HVX_Vector vr   = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(vf, half));
+            HVX_Vector vmw  = Q6_Vw_vmin_VwVw(v_127i, Q6_Vw_vmax_VwVw(v_n127i, Q6_Vw_equals_Vsf(vr)));
+            HVX_Vector m1   = Q6_V_vand_VV(vmw, v_0xff);
+            HVX_Vector m2   = Q6_V_vor_VV(m1, Q6_Vw_vasl_VwR(m1, 8));
+            HVX_Vector m4   = Q6_V_vor_VV(m2, Q6_Vw_vasl_VwR(m2, 16));
+
+            const HVX_Vector *tp = tv + sb * 4u;
+            HVX_Vector *dp = dst_sb[sb];
+            HVX_Vector sws = sw[sb];
+            HVX_Vector l1s = l1[sb];
+
+            #pragma clang loop unroll(full)
+            for (uint32_t g = 0; g < 4u; g++) {
+                HVX_Vector p    = tp[g];
+                HVX_Vector q_lo = Q6_Vb_vsub_VbVb(Q6_V_vand_VV(p, v0f), v8);
+                HVX_Vector q_hi = Q6_Vb_vsub_VbVb(Q6_V_vand_VV(Q6_Vuh_vlsr_VuhR(p, 4), v0f), v8);
+
+                HVX_VectorPair pr_lo = Q6_Wh_vmpy_VbVb(q_lo, m4);
+                HVX_Vector w_lo = Q6_Vb_vshuffe_VbVb(
+                    Q6_Vh_vasr_VhR(Q6_Vh_vadd_VhVh(Q6_V_hi_W(pr_lo), v4h), 3),
+                    Q6_Vh_vasr_VhR(Q6_Vh_vadd_VhVh(Q6_V_lo_W(pr_lo), v4h), 3));
+
+                HVX_VectorPair pr_hi = Q6_Wh_vmpy_VbVb(q_hi, m4);
+                HVX_Vector w_hi = Q6_Vb_vshuffe_VbVb(
+                    Q6_Vh_vasr_VhR(Q6_Vh_vadd_VhVh(Q6_V_hi_W(pr_hi), v4h), 3),
+                    Q6_Vh_vasr_VhR(Q6_Vh_vadd_VhVh(Q6_V_lo_W(pr_hi), v4h), 3));
+
+                dp[2u * g + 0u] = w_lo;
+                dp[2u * g + 1u] = w_hi;
+
+                sws = Q6_Vw_vrmpyacc_VwVbVb(sws, w_lo, v_ones);
+                sws = Q6_Vw_vrmpyacc_VwVbVb(sws, w_hi, v_ones);
+                l1s = Q6_Vw_vrmpyacc_VwVubVb(l1s, Q6_Vb_vabs_Vb(w_lo), v_ones);
+                l1s = Q6_Vw_vrmpyacc_VwVubVb(l1s, Q6_Vb_vabs_Vb(w_hi), v_ones);
+            }
+            sw[sb] = sws;
+            l1[sb] = l1s;
+        }
+    }
+
+    hmx_emit_bitnet_bias_32(rsc[0], sw[0], l1[0], dscales_dst + 0u,  (HVX_Vector *)(bias_dst + 0u * 512u));
+    hmx_emit_bitnet_bias_32(rsc[1], sw[1], l1[1], dscales_dst + 32u, (HVX_Vector *)(bias_dst + 1u * 512u));
+    hmx_emit_bitnet_bias_32(rsc[2], sw[2], l1[2], dscales_dst + 64u, (HVX_Vector *)(bias_dst + 2u * 512u));
+    hmx_emit_bitnet_bias_32(rsc[3], sw[3], l1[3], dscales_dst + 96u, (HVX_Vector *)(bias_dst + 3u * 512u));
+}
+
 /* Pack 4 tokens (quad rg = 0..15) of FP32 activations into HMX W8A8 :cm uint8 tiles (ZP = 128) */
 __attribute__((noinline))
 static void hvx_pack_act_quad_hmx_u8(
@@ -2809,6 +2925,7 @@ typedef struct hmx_w8a8_batch_job {
     float            inv_s[HMX_MAX_BATCH_M];
     float            act_scale[HMX_MAX_BATCH_M];
     int              add_residual;
+    int              is_q4;
     phase_barrier_t  bar;
     uint64_t         prep_us;
 } hmx_w8a8_batch_job_t;
@@ -2837,8 +2954,9 @@ static void hvx_hmx_w8a8_batch_worker(uint32_t tid, uint32_t n_threads, void *ar
     for (uint32_t p = 0; p < j->n_projs; p++) total_blocks += j->n_blocks[p];
     if (total_blocks == 0) return;
 
-    /* Split K into <= HMX_MAX_GRP_TILES (80) balanced K-groups (1 for K<=2560, 3x72 for K=6912) */
-    const uint32_t n_groups = (n_k_tiles + HMX_MAX_GRP_TILES - 1u) / HMX_MAX_GRP_TILES;
+    /* Split K into balanced K-groups (<=80 tiles for 2-bit, <=32 tiles for Q4_0) */
+    const uint32_t max_grp_tiles = j->is_q4 ? Q4_HMX_GRP_TILES : HMX_MAX_GRP_TILES;
+    const uint32_t n_groups = (n_k_tiles + max_grp_tiles - 1u) / max_grp_tiles;
     const uint32_t g_base   = n_k_tiles / n_groups;
     const uint32_t g_rem    = n_k_tiles % n_groups;
 
@@ -2869,16 +2987,16 @@ static void hvx_hmx_w8a8_batch_worker(uint32_t tid, uint32_t n_threads, void *ar
     uint32_t kt0 = 0;
     for (uint32_t g = 0; g < n_groups; g++) {
         const uint32_t n_kt      = g_base + (g < g_rem ? 1u : 0u);
-        const uint32_t kg_start  = kt0 * 8u;
-        const size_t   slice_b   = (size_t)n_kt * 8u * VLEN;
-        const size_t   blk_bytes = (size_t)K4 * VLEN;
+        const size_t   slice_off = j->is_q4 ? ((size_t)kt0 * Q4_TILE_BYTES)  : ((size_t)kt0 * 8u * VLEN);
+        const size_t   slice_b   = j->is_q4 ? ((size_t)n_kt * Q4_TILE_BYTES) : ((size_t)n_kt * 8u * VLEN);
+        const size_t   blk_bytes = j->is_q4 ? ((size_t)n_k_tiles * Q4_TILE_BYTES) : ((size_t)K4 * VLEN);
 
         /* Start Chunk-0 DDR->VTCM DMA BEFORE packing activations into vtcm_act! */
         if (tid < total_blocks) {
             uint32_t p0, nb0;
             hmx_map_global_block(tid, j->n_projs, j->n_blocks, &p0, &nb0);
             hex_dmstart(desc[0], raw[0],
-                        j->W[p0] + (size_t)nb0 * blk_bytes + (size_t)kg_start * VLEN,
+                        j->W[p0] + (size_t)nb0 * blk_bytes + slice_off,
                         (uint32_t)slice_b);
         }
 
@@ -2903,18 +3021,27 @@ static void hvx_hmx_w8a8_batch_worker(uint32_t tid, uint32_t n_threads, void *ar
                     uint32_t np, nnb;
                     hmx_map_global_block(next_g, j->n_projs, j->n_blocks, &np, &nnb);
                     hex_dmstart(desc[slot ^ 1], raw[slot ^ 1],
-                                j->W[np] + (size_t)nnb * blk_bytes + (size_t)kg_start * VLEN,
+                                j->W[np] + (size_t)nnb * blk_bytes + slice_off,
                                 (uint32_t)slice_b);
                 }
 
-                /* Unpack 128-row 2-bit weight slice -> paired 64-col HMX int8 tiles + bias + dscales */
-                hvx_unpack_2bit_block_to_hmx(
-                    (const HVX_Vector *)raw[slot],
-                    j->wt_buf[tid],
-                    j->bias_buf[tid],
-                    j->dscales_buf[tid],
-                    j->row_scales[my_p] + (size_t)my_nb * VLEN,
-                    n_kt);
+                /* Unpack 128-row weight slice -> paired 64-col HMX int8 tiles + bias + dscales */
+                if (j->is_q4) {
+                    hvx_unpack_q4_block_to_hmx(
+                        (const HVX_Vector *)raw[slot],
+                        j->wt_buf[tid],
+                        j->bias_buf[tid],
+                        j->dscales_buf[tid],
+                        n_kt);
+                } else {
+                    hvx_unpack_2bit_block_to_hmx(
+                        (const HVX_Vector *)raw[slot],
+                        j->wt_buf[tid],
+                        j->bias_buf[tid],
+                        j->dscales_buf[tid],
+                        j->row_scales[my_p] + (size_t)my_nb * VLEN,
+                        n_kt);
+                }
             }
 
             /* Barrier 1: all HVX threads finished vtcm_act (chunk 0) & wt_buf unpack */
@@ -4785,17 +4912,20 @@ static void forward_batch_tokens_hmx(
     uintptr_t valign = (vraw + 2047u) & ~(uintptr_t)2047u;
     uint8_t *vbase   = (uint8_t *)valign;
 
+    const int is_q4        = (c->flags & HEXRT_LLM_FLAG_WEIGHTS_Q4_0) != 0;
+    const uint32_t grp_tiles = is_q4 ? Q4_HMX_GRP_TILES : HMX_MAX_GRP_TILES;
     size_t off = 0;
     hmx_w8a8_batch_job_t hj;
     hj.ctx          = ctx;
     hj.rms_norm_eps = c->rms_norm_eps;
     hj.M            = M;
+    hj.is_q4        = is_q4;
 
-    const size_t sz_wt_thr  = (size_t)2u * HMX_MAX_GRP_TILES * HMX_TILE_SIZE; /* 320 KB */
-    const size_t sz_out_thr = (size_t)4u * 2u * HMX_TILE_SIZE;                /* 16 KB  */
+    const size_t sz_wt_thr  = (size_t)2u * grp_tiles * HMX_TILE_SIZE;
+    const size_t sz_out_thr = (size_t)4u * 2u * HMX_TILE_SIZE;
 
-    /* Bank A [0 .. 0x0DB000 < 1 MiB]: vtcm_act (160K) + wt[0..1] (640K) + out[0..3] (64K) + bias (8K) + dscales (2K) */
-    hj.vtcm_act = vbase + off; off += (size_t)HMX_MAX_GRP_TILES * HMX_TILE_SIZE;
+    /* Bank A [0 .. < 1 MiB]: vtcm_act + wt[0..1] + out[0..3] + bias + dscales */
+    hj.vtcm_act = vbase + off; off += (size_t)grp_tiles * HMX_TILE_SIZE;
     hj.wt_buf[0] = vbase + off; off += sz_wt_thr;
     hj.wt_buf[1] = vbase + off; off += sz_wt_thr;
     for (uint32_t t = 0; t < MAX_WORKERS; t++) {
@@ -4808,13 +4938,13 @@ static void forward_batch_tokens_hmx(
     for (uint32_t t = 0; t < MAX_WORKERS; t++) {
         hj.dscales_buf[t] = (float *)(vbase + off); off += 512u;
     }
-    /* Bank B [1 MiB .. 2 MiB): wt[2..3] (640K) — never crosses 1 MiB or 4 MiB! */
+    /* Bank B [1 MiB .. 2 MiB): wt[2..3] — never crosses 1 MiB or 4 MiB! */
     if (off < 1024u * 1024u) off = 1024u * 1024u;
     else off = align2048(off);
     hj.wt_buf[2] = vbase + off; off += sz_wt_thr;
     hj.wt_buf[3] = vbase + off; off += sz_wt_thr;
 
-    const size_t sz_raw_slot = (size_t)HMX_MAX_GRP_TILES * 8u * VLEN; /* 80 KB */
+    const size_t sz_raw_slot = is_q4 ? ((size_t)grp_tiles * Q4_TILE_BYTES) : ((size_t)grp_tiles * 8u * VLEN);
     for (uint32_t t = 0; t < MAX_WORKERS; t++) {
         for (uint32_t s = 0; s < 2u; s++) {
             hj.raw_dma[t][s] = vbase + off; off += sz_raw_slot;
@@ -5366,17 +5496,19 @@ static int handle_init_model(hexrt_llm_ctx_t *ctx, remote_arg *pra) {
         }
     }
 
-    /* Determine largest HMX W8A8 prefill batch size M in {64, 48, 32, 16, 8, 4} fitting in VTCM (2-bit path) */
+    /* Determine largest HMX W8A8 prefill batch size M in {64, 48, 32, 16, 8, 4} fitting in VTCM (2-bit & Q4_0) */
     ctx->hmx_max_m = 1u;
-    if (!is_q4 && ctx->has_hmx && base == (uint8_t *)ctx->vtcm_ptr && ctx->dma_desc_mem) {
+    if (ctx->has_hmx && base == (uint8_t *)ctx->vtcm_ptr && ctx->dma_desc_mem) {
         uintptr_t vraw   = (uintptr_t)ctx->vtcm_ptr;
         uintptr_t valign = (vraw + 2047u) & ~(uintptr_t)2047u;
         size_t v_avail   = (ctx->vtcm_acquired > (size_t)(valign - vraw))
                            ? (ctx->vtcm_acquired - (size_t)(valign - vraw)) : 0u;
-        const uint32_t max_dq = (q_dim > cfg->d_model) ? q_dim : cfg->d_model;
+        const uint32_t max_dq    = (q_dim > cfg->d_model) ? q_dim : cfg->d_model;
+        const uint32_t grp_tiles = is_q4 ? Q4_HMX_GRP_TILES : HMX_MAX_GRP_TILES;
+        const size_t sz_raw_slot = is_q4 ? ((size_t)grp_tiles * Q4_TILE_BYTES) : ((size_t)grp_tiles * 8u * VLEN);
         const size_t hmx_ws = 1024u * 1024u
-                            + (size_t)2u * 2u * HMX_MAX_GRP_TILES * HMX_TILE_SIZE
-                            + (size_t)MAX_WORKERS * 2u * HMX_MAX_GRP_TILES * 8u * VLEN
+                            + (size_t)2u * 2u * grp_tiles * HMX_TILE_SIZE
+                            + (size_t)MAX_WORKERS * 2u * sz_raw_slot
                             + 4096u;
         static const uint32_t k_try_hmx[] = { 64u, 48u, 32u, 16u, 8u, 4u };
         for (size_t i = 0; i < sizeof(k_try_hmx) / sizeof(k_try_hmx[0]); i++) {
@@ -5429,18 +5561,20 @@ static int handle_forward_tokens(hexrt_llm_ctx_t *ctx, remote_arg *pra) {
     uint64_t t_all0 = qtimer_us();
     llm_pool_begin(&ctx->pool);
 
+    const int is_q4 = (ctx->cfg.flags & HEXRT_LLM_FLAG_WEIGHTS_Q4_0) != 0;
+    const uint32_t hmx_min_m = is_q4 ? 8u : 2u;
+
     int hmx_locked = 0;
-    if (req->n_tokens >= 2u && ctx->has_hmx && ctx->hmx_max_m >= 2u && ctx->vtcm_rctx) {
+    if (req->n_tokens >= hmx_min_m && ctx->has_hmx && ctx->hmx_max_m >= hmx_min_m && ctx->vtcm_rctx) {
         if (HAP_compute_res_hmx_lock(ctx->vtcm_rctx) == 0) {
             hmx_locked = 1;
         }
     }
 
-    const int is_q4 = (ctx->cfg.flags & HEXRT_LLM_FLAG_WEIGHTS_Q4_0) != 0;
     uint32_t i = 0;
     while (i < req->n_tokens) {
         uint32_t rem = req->n_tokens - i;
-        if (rem >= 2u && hmx_locked && !is_q4) {
+        if (rem >= hmx_min_m && hmx_locked) {
             uint32_t M = (rem > ctx->hmx_max_m) ? ctx->hmx_max_m : rem;
             int do_logits = (req->compute_logits_last && (i + M == req->n_tokens)) ? 1 : 0;
             forward_batch_tokens_hmx(ctx, toks + i, M, req->start_pos + i, nt, do_logits, req->stop_after_layer, st);

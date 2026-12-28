@@ -840,8 +840,8 @@ int main() {
                 if (rc != 0) { std::fprintf(stderr, "FAIL: Q4_0 INIT_MODEL rc=0x%x\n", rc); return 1; }
             }
 
-            const int32_t qseq_toks[8] = { 13, 177, 42, 301, 88, 499, 211, 7 };
-            std::vector<std::vector<float>> qcpu_logits(8, std::vector<float>(V));
+            const int32_t qseq_toks[12] = { 13, 177, 42, 301, 88, 499, 211, 7, 155, 64, 389, 23 };
+            std::vector<std::vector<float>> qcpu_logits(12, std::vector<float>(V));
             auto cpu_q4_step = [&](int32_t tok, uint32_t pos, std::vector<float> &out_l) {
                 std::vector<float> x(D), xn(D), q(QDIM), k(KVDIM), v(KVDIM), aout(QDIM), g(DFF), u(DFF);
                 uint32_t row = (uint32_t)tok, nb = row / 32, lane = row % 32, K4 = D / 4;
@@ -875,28 +875,44 @@ int main() {
                 cpu_rmsnorm(x.data(), qout_norm, xn.data(), D, qcfg.rms_norm_eps);
                 cpu_q8_gemv(qemb_w, qemb_s, xn.data(), out_l.data(), V, D);
             };
-            for (uint32_t t = 0; t < 8; t++) cpu_q4_step(qseq_toks[t], t, qcpu_logits[t]);
+            for (uint32_t t = 0; t < 12; t++) cpu_q4_step(qseq_toks[t], t, qcpu_logits[t]);
 
-            /* 6-token batched prefill exercises both the 4-token x 2-subblock unrolled loop and the 2-token tail */
-            hexrt_llm_fwd_req_t qreq{ 0, 6, 1, 4, 0, 0 };
+            /* [9a] 8-token batched prefill exercises the bare-metal HMX W8A8 Q4_0 systolic path */
+            hexrt_llm_fwd_req_t qreq{ 0, 8, 1, 4, 0, 0 };
             hexrt_llm_fwd_stats_t qst{};
             remote_arg qpra[3]{};
             qpra[0].buf = { &qreq, sizeof(qreq) };
-            qpra[1].buf = { (void *)qseq_toks, 6 * sizeof(int32_t) };
+            qpra[1].buf = { (void *)qseq_toks, 8 * sizeof(int32_t) };
             qpra[2].buf = { &qst, sizeof(qst) };
             if (h_invoke(h, scalars_make(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1), qpra) != 0) {
-                std::fprintf(stderr, "FAIL: Q4_0 FORWARD_TOKENS prefill\n"); return 1;
+                std::fprintf(stderr, "FAIL: Q4_0 HMX FORWARD_TOKENS prefill\n"); return 1;
             }
             hexrt_buf_sync_begin(&bank0, HEXRT_SYNC_READ);
-            double cos5 = cosine_sim(qlogits_out, qcpu_logits[5].data(), V);
-            int cpu_arg5 = (int)(std::max_element(qcpu_logits[5].begin(), qcpu_logits[5].end()) - qcpu_logits[5].begin());
+            double cos7 = cosine_sim(qlogits_out, qcpu_logits[7].data(), V);
+            int cpu_arg7 = (int)(std::max_element(qcpu_logits[7].begin(), qcpu_logits[7].end()) - qcpu_logits[7].begin());
             hexrt_buf_sync_end(&bank0, HEXRT_SYNC_READ);
-            std::printf("[9a] 1-Kick 6-Token Prefill (2L Q4_0 W4A8, 4+2 batch): cos=%.6f | argmax dsp=%d cpu=%d | dsp=%llu us [%s]\n",
-                        cos5, qst.argmax_token, cpu_arg5, (unsigned long long)qst.t_total_us,
-                        (cos5 > 0.999 && qst.argmax_token == cpu_arg5) ? "PASS" : "FAIL");
-            if (cos5 <= 0.999 || qst.argmax_token != cpu_arg5) return 1;
+            std::printf("[9a] 1-Kick 8-Token Prefill (2L Q4_0 HMX W8A8): cos=%.6f | argmax dsp=%d cpu=%d | dsp=%llu us [%s]\n",
+                        cos7, qst.argmax_token, cpu_arg7, (unsigned long long)qst.t_total_us,
+                        (cos7 > 0.995 && qst.argmax_token == cpu_arg7) ? "PASS" : "FAIL");
+            if (cos7 <= 0.995 || qst.argmax_token != cpu_arg7) return 1;
 
-            for (uint32_t pos = 6; pos < 8; pos++) {
+            /* [9b] 2-token delta prefill exercises the HVX batched Q4_0 fallback path */
+            qreq = { 8, 2, 1, 4, 0, 0 };
+            qpra[1].buf = { (void *)(qseq_toks + 8), 2 * sizeof(int32_t) };
+            if (h_invoke(h, scalars_make(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1), qpra) != 0) {
+                std::fprintf(stderr, "FAIL: Q4_0 HVX 2-tok prefill\n"); return 1;
+            }
+            hexrt_buf_sync_begin(&bank0, HEXRT_SYNC_READ);
+            double cos9 = cosine_sim(qlogits_out, qcpu_logits[9].data(), V);
+            int cpu_arg9 = (int)(std::max_element(qcpu_logits[9].begin(), qcpu_logits[9].end()) - qcpu_logits[9].begin());
+            hexrt_buf_sync_end(&bank0, HEXRT_SYNC_READ);
+            std::printf("[9b] 1-Kick 2-Token Prefill (2L Q4_0 HVX batch): cos=%.6f | argmax dsp=%d cpu=%d | dsp=%llu us [%s]\n",
+                        cos9, qst.argmax_token, cpu_arg9, (unsigned long long)qst.t_total_us,
+                        (cos9 > 0.995 && qst.argmax_token == cpu_arg9) ? "PASS" : "FAIL");
+            if (cos9 <= 0.995 || qst.argmax_token != cpu_arg9) return 1;
+
+            /* [9c] M=1 Q4_0 HVX decode tokens */
+            for (uint32_t pos = 10; pos < 12; pos++) {
                 qreq = { pos, 1, 1, 4, 0, 0 };
                 qpra[1].buf = { (void *)&qseq_toks[pos], sizeof(int32_t) };
                 if (h_invoke(h, scalars_make(HEXRT_LLM_METHOD_FORWARD_TOKENS, 2, 1), qpra) != 0) {
@@ -906,12 +922,12 @@ int main() {
                 double c = cosine_sim(qlogits_out, qcpu_logits[pos].data(), V);
                 int cpu_arg = (int)(std::max_element(qcpu_logits[pos].begin(), qcpu_logits[pos].end()) - qcpu_logits[pos].begin());
                 hexrt_buf_sync_end(&bank0, HEXRT_SYNC_READ);
-                std::printf("[9b] 1-Kick Q4_0 Decode pos=%u: cos=%.6f | argmax dsp=%d cpu=%d | total=%llu us (gemv=%llu attn=%llu lm=%llu) [%s]\n",
+                std::printf("[9c] 1-Kick Q4_0 Decode pos=%u: cos=%.6f | argmax dsp=%d cpu=%d | total=%llu us (gemv=%llu attn=%llu lm=%llu) [%s]\n",
                             pos, c, qst.argmax_token, cpu_arg,
                             (unsigned long long)qst.t_total_us, (unsigned long long)qst.t_gemv_us,
                             (unsigned long long)qst.t_attn_us, (unsigned long long)qst.t_lmhead_us,
-                            (c > 0.999 && qst.argmax_token == cpu_arg) ? "PASS" : "FAIL");
-                if (c <= 0.999 || qst.argmax_token != cpu_arg) return 1;
+                            (c > 0.995 && qst.argmax_token == cpu_arg) ? "PASS" : "FAIL");
+                if (c <= 0.995 || qst.argmax_token != cpu_arg) return 1;
             }
             (void)qhidden_out;
         }

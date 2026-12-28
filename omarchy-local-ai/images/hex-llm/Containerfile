@@ -1,6 +1,6 @@
 # hex-llm v2 on the Hexagon v73 NPU of Snapdragon X1 laptops (arm64), for omarchy-local-ai.
 # Builds 100% from source (zero prebuilt binary blobs, zero Qualcomm QAIRT/QNN SDK):
-#   - Stage 1 (skel): compiles the 130 KB Hexagon v73 HMX+HVX skel (libhexrt_llm_skel.so)
+#   - Stage 1 (skel): compiles the 158 KB Hexagon v73 HMX+HVX skel (libhexrt_llm_skel.so)
 #     with the same pinned Snapdragon toolchain image used by images/llamacpp-hexagon.
 #   - Stage 2 (fastrpc): builds Qualcomm FastRPC 1.0.10 from source (pinned SHA-256).
 #   - Stage 3 (host): builds hex-llm + libhexrt_core natively on arm64 and runs CTest unit tests.

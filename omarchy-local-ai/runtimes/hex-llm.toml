@@ -1,6 +1,7 @@
 # hex-llm v2 bare-metal Qualcomm Hexagon HTP v73 LLM runtime (zero QAIRT).
-# Runs 1.58-bit / 2-bit models (e.g. BitNet-b1.58-2B-4T) natively on Snapdragon X1 (X1E / X1P)
-# via a 129 KB Hexagon v73 HMX W8A8 prefill + 4-thread HVX decode skel.
+# Runs 1.58-bit / 2-bit models (e.g. BitNet-b1.58-2B-4T) and native block-32 Q4_0 GGUFs
+# (e.g. Llama-3.2-1B-Instruct-Q4_0) on Snapdragon X1 (X1E / X1P) via a 158 KB Hexagon v73
+# HMX W8A8 prefill + 4-thread HVX decode skel.
 #
 # Replace the placeholder digest with the published ghcr.io digest and add a matching
 # reviews/hex-llm-<12hex>.toml before submitting to omacom/omarchy-local-ai.
