@@ -190,10 +190,10 @@ static void discover_sysfs(hexrt_sysmon_t *ctx) {
             char name_path[PATH_CAP], name_val[64];
             snprintf(name_path, sizeof(name_path), "/sys/class/remoteproc/%s/name", ent->d_name);
             if (!read_line_trimmed(name_path, name_val, sizeof(name_val))) continue;
-            if (strcmp(name_val, "cdsp") == 0) {
+            if (strstr(name_val, "cdsp") != NULL) {
                 snprintf(ctx->cdsp_state_path, sizeof(ctx->cdsp_state_path),
                          "/sys/class/remoteproc/%s/state", ent->d_name);
-            } else if (strcmp(name_val, "adsp") == 0) {
+            } else if (strstr(name_val, "adsp") != NULL) {
                 snprintf(ctx->adsp_state_path, sizeof(ctx->adsp_state_path),
                          "/sys/class/remoteproc/%s/state", ent->d_name);
             }
@@ -210,10 +210,12 @@ static void discover_sysfs(hexrt_sysmon_t *ctx) {
             char type_path[PATH_CAP], type_val[64];
             snprintf(type_path, sizeof(type_path), "/sys/class/thermal/%s/type", ent->d_name);
             if (!read_line_trimmed(type_path, type_val, sizeof(type_val))) continue;
-            if (strncmp(type_val, "nsp", 3) == 0 && ctx->nsp_sensor_count < 8) {
+            if ((strncmp(type_val, "nsp", 3) == 0 || strncmp(type_val, "npu", 3) == 0 ||
+                 strncmp(type_val, "cdsp", 4) == 0) && ctx->nsp_sensor_count < 8) {
                 snprintf(ctx->nsp_temp_paths[ctx->nsp_sensor_count++], PATH_CAP,
                          "/sys/class/thermal/%s/temp", ent->d_name);
-            } else if (strncmp(type_val, "gpuss", 5) == 0 && ctx->gpu_sensor_count < 8) {
+            } else if ((strncmp(type_val, "gpuss", 5) == 0 || strncmp(type_val, "gpu", 3) == 0) &&
+                       ctx->gpu_sensor_count < 8) {
                 snprintf(ctx->gpu_temp_paths[ctx->gpu_sensor_count++], PATH_CAP,
                          "/sys/class/thermal/%s/temp", ent->d_name);
             } else if (strncmp(type_val, "cpu", 3) == 0 && ctx->cpu_sensor_count < MAX_ZONES) {
@@ -294,14 +296,37 @@ static void discover_sysfs(hexrt_sysmon_t *ctx) {
 }
 
 static void ensure_dsp_lib_path(void) {
-    if (access("/usr/lib/dsp/cdsp", R_OK | X_OK) != 0) return;
-    const char *cur = getenv("ADSP_LIBRARY_PATH");
-    if (!cur || !cur[0]) {
-        setenv("ADSP_LIBRARY_PATH", "/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp", 0);
-    } else if (!strstr(cur, "/usr/lib/dsp/cdsp")) {
+    static const char *const candidates[] = {
+        "/usr/lib/dsp/cdsp",
+        "/usr/share/qcom/dsp/cdsp",
+        "/usr/lib/rfsa/adsp",
+        "/dsp/cdsp"
+    };
+    static const char *const env_keys[] = { "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH" };
+    for (size_t k = 0; k < sizeof(env_keys) / sizeof(env_keys[0]); k++) {
+        const char *cur = getenv(env_keys[k]);
         char merged[1024];
-        snprintf(merged, sizeof(merged), "%s;/usr/lib/dsp/cdsp", cur);
-        setenv("ADSP_LIBRARY_PATH", merged, 1);
+        size_t len = 0;
+        bool changed = false;
+        if (cur && cur[0]) {
+            len = (size_t)snprintf(merged, sizeof(merged), "%s", cur);
+            if (len >= sizeof(merged)) len = sizeof(merged) - 1;
+        } else {
+            merged[0] = '\0';
+        }
+        for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+            if (access(candidates[i], R_OK | X_OK) != 0) continue;
+            if (strstr(merged, candidates[i]) != NULL) continue;
+            int added = snprintf(merged + len, sizeof(merged) - len, "%s%s",
+                                 len > 0 ? ";" : "", candidates[i]);
+            if (added > 0 && len + (size_t)added < sizeof(merged)) {
+                len += (size_t)added;
+                changed = true;
+            }
+        }
+        if (changed && len > 0) {
+            setenv(env_keys[k], merged, 1);
+        }
     }
 }
 

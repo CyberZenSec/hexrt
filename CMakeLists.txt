@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hexrt VERSION 0.2.1 LANGUAGES C CXX)
+project(hexrt VERSION 0.4.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
