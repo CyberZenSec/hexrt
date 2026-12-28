@@ -51,6 +51,12 @@ struct GenerateStats {
     std::string finish_reason  = "stop";
 };
 
+struct LlmRuntimeConfig {
+    uint32_t max_seq_override = 0;
+    uint32_t n_threads        = 4;
+    bool     kv_q8            = false;
+};
+
 /* Pure helper: longest common prefix clamped to prompt.size() - 1 (always leaves >=1 token to forward) */
 size_t compute_prefix_match(const std::vector<int32_t> &cached, const std::vector<int32_t> &prompt);
 
@@ -62,7 +68,8 @@ public:
     Runtime(const Runtime &) = delete;
     Runtime &operator=(const Runtime &) = delete;
 
-    bool load(const std::string &hllm_path, uint32_t max_seq_override = 0, uint32_t n_threads = 4);
+    bool load(const std::string &hllm_path, const LlmRuntimeConfig &rt_cfg);
+    bool load(const std::string &hllm_path, uint32_t max_seq_override = 0, uint32_t n_threads = 4, bool kv_q8 = false);
     void unload();
 
     bool reset_kv();
@@ -95,6 +102,7 @@ public:
     const hexrt_llm_hwinfo_t &hwinfo() const { return hw_; }
     const Tokenizer &tokenizer() const { return tok_; }
     uint32_t max_seq() const { return cfg_.max_seq; }
+    bool kv_q8() const { return (cfg_.flags & HEXRT_LLM_FLAG_KV_Q8_0) != 0; }
     size_t total_dmabuf_bytes() const { return total_dmabuf_bytes_; }
     size_t total_weight_bytes() const { return total_weight_bytes_; }
     size_t num_banks() const { return banks_.size(); }

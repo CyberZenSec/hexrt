@@ -50,6 +50,7 @@ enum hexrt_llm_flags {
     HEXRT_LLM_FLAG_TIED_EMBD    = (1u << 5), /* lm_head shares packed Q8_0 weights with tok_embd */
     HEXRT_LLM_FLAG_EMBD_F16     = (1u << 6), /* tok_embd stored as row-major FP16 instead of Q8_0 */
     HEXRT_LLM_FLAG_WEIGHTS_Q4_0 = (1u << 7), /* linear projections stored as block-32 Q4_0_HVX128 (inline scales) */
+    HEXRT_LLM_FLAG_KV_Q8_0      = (1u << 8), /* per-head per-token symmetric INT8 (Q8_0) KV cache */
 };
 
 /* Reference to a tensor living inside a registered persistent DMA-BUF bank */
@@ -209,6 +210,7 @@ enum hexrt_llm_test_opcode {
     HEXRT_LLM_TEST_Q8_GEMV_F32  = 6,
     HEXRT_LLM_TEST_GQA_ATTN     = 7,
     HEXRT_LLM_TEST_Q4_GEMV_F32  = 8,
+    HEXRT_LLM_TEST_GQA_ATTN_Q8  = 9,
 };
 
 typedef struct hexrt_llm_test_params {

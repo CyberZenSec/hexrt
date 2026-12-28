@@ -10,9 +10,18 @@
 
 namespace hexllm {
 
+struct ToolCall {
+    std::string id{};
+    std::string name{};
+    std::string arguments{}; /* JSON string per OpenAI spec */
+};
+
 struct ChatMessage {
-    std::string role;
-    std::string content;
+    std::string           role{};
+    std::string           content{};
+    std::string           tool_call_id{}; /* Optional, for role == "tool" */
+    std::string           name{};         /* Optional tool/function name */
+    std::vector<ToolCall> tool_calls{};   /* Optional, for role == "assistant" */
 };
 
 class Tokenizer {
@@ -25,10 +34,13 @@ public:
     std::string decode_token(int32_t id) const;
     std::string decode(const std::vector<int32_t> &ids) const;
 
-    std::string format_chat(const std::vector<ChatMessage> &messages, bool add_generation_prompt = true) const;
+    std::string format_chat(const std::vector<ChatMessage> &messages,
+                            bool add_generation_prompt = true,
+                            bool enable_thinking = true) const;
 
     bool is_stop_token(int32_t id) const;
     bool is_special(int32_t id) const;
+    bool is_chatml() const;
     int32_t bos_id() const { return bos_id_; }
     int32_t eos_id() const { return eos_id_; }
     int32_t eot_id() const { return eot_id_; }
@@ -60,6 +72,7 @@ private:
     std::unordered_map<std::string, int32_t> str_to_id_;
     std::unordered_map<uint64_t, MergeVal>   merges_;
     std::vector<std::pair<std::string, int32_t>> special_tokens_; /* sorted longest-first */
+    std::vector<int32_t> stop_tokens_;
 
     /* Bijective GPT-2 byte <-> UTF-8 string map */
     std::string byte_to_u8_[256];

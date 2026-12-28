@@ -49,6 +49,58 @@ bool is_utf8_letter_start(unsigned char c) {
     return is_ascii_letter(c) || c >= 0xC0;
 }
 
+std::string escape_json_str(const std::string &s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        switch (c) {
+        case '"':  out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b";  break;
+        case '\f': out += "\\f";  break;
+        case '\n': out += "\\n";  break;
+        case '\r': out += "\\r";  break;
+        case '\t': out += "\\t";  break;
+        default:
+            if (c < 0x20) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                out += buf;
+            } else {
+                out.push_back((char)c);
+            }
+        }
+    }
+    return out;
+}
+
+std::string trim_ws(const std::string &s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace((unsigned char)s[a])) a++;
+    size_t b = s.size();
+    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
+    return s.substr(a, b - a);
+}
+
+std::string format_assistant_body(const ChatMessage &m) {
+    std::string body = m.content;
+    for (const auto &tc : m.tool_calls) {
+        if (!body.empty() && body.back() != '\n') body.push_back('\n');
+        std::string args = trim_ws(tc.arguments);
+        std::string args_repr;
+        if (args.empty()) {
+            args_repr = "{}";
+        } else if (args.front() == '{' || args.front() == '[') {
+            args_repr = args;
+        } else {
+            args_repr = "\"" + escape_json_str(args) + "\"";
+        }
+        body += "<tool_call>\n{\"name\": \"" + escape_json_str(tc.name) +
+                "\", \"arguments\": " + args_repr + "}\n</tool_call>";
+    }
+    return body;
+}
+
 } // namespace
 
 void Tokenizer::init_gpt2_byte_tables() {
@@ -84,6 +136,7 @@ bool Tokenizer::load_from_blob(const uint8_t *data, size_t len, uint32_t tok_typ
     str_to_id_.clear();
     merges_.clear();
     special_tokens_.clear();
+    stop_tokens_.clear();
 
     if (!data || len < sizeof(hllm_tok_header_t)) return false;
 
@@ -128,6 +181,31 @@ bool Tokenizer::load_from_blob(const uint8_t *data, size_t len, uint32_t tok_typ
         off += sizeof(m);
         uint64_t key = ((uint64_t)(uint32_t)m.left << 32) | (uint32_t)m.right;
         merges_[key] = { i, m.merged };
+    }
+
+    auto add_stop_id = [&](int32_t id) {
+        if (id < 0) return;
+        for (int32_t existing : stop_tokens_) {
+            if (existing == id) return;
+        }
+        stop_tokens_.push_back(id);
+    };
+    auto add_stop_str = [&](const char *tok_str) {
+        auto it = str_to_id_.find(tok_str);
+        if (it != str_to_id_.end()) {
+            add_stop_id(it->second);
+        }
+    };
+
+    add_stop_id(eos_id_);
+    add_stop_id(eot_id_);
+    if (is_chatml()) {
+        add_stop_str("<|im_end|>");
+        add_stop_str("<|endoftext|>");
+    } else if (chat_template_ != "raw") {
+        add_stop_str("<|eot_id|>");
+        add_stop_str("<|end_of_text|>");
+        add_stop_str("<|eom_id|>");
     }
 
     return true;
@@ -409,7 +487,14 @@ std::vector<int32_t> Tokenizer::encode(const std::string &text, bool add_bos, bo
 std::string Tokenizer::decode_token(int32_t id) const {
     if (id < 0 || (size_t)id >= vocab_.size()) return "";
     if (flags_[id] & 1u) {
-        /* Special token: suppress in normal decoded text */
+        const std::string &raw = vocab_[id];
+        /* Preserve semantic reasoning/tool markup tokens (Qwen3 added tokens)
+         * while suppressing control/template tokens (<|im_start|>, <|im_end|>, <|eot_id|>, etc.). */
+        if (raw == "<think>" || raw == "</think>" ||
+            raw == "<tool_call>" || raw == "</tool_call>" ||
+            raw == "<tool_response>" || raw == "</tool_response>") {
+            return raw;
+        }
         return "";
     }
     const std::string &raw = vocab_[id];
@@ -447,6 +532,9 @@ bool Tokenizer::is_stop_token(int32_t id) const {
     if (id < 0) return true;
     if (eos_id_ >= 0 && id == eos_id_) return true;
     if (eot_id_ >= 0 && id == eot_id_) return true;
+    for (int32_t sid : stop_tokens_) {
+        if (sid == id) return true;
+    }
     return false;
 }
 
@@ -455,24 +543,61 @@ bool Tokenizer::is_special(int32_t id) const {
     return (flags_[id] & 1u) != 0;
 }
 
-std::string Tokenizer::format_chat(const std::vector<ChatMessage> &messages, bool add_generation_prompt) const {
+bool Tokenizer::is_chatml() const {
+    return chat_template_ == "chatml" || chat_template_ == "qwen3" ||
+           chat_template_ == "qwen2"  || chat_template_ == "qwen";
+}
+
+std::string Tokenizer::format_chat(const std::vector<ChatMessage> &messages,
+                                   bool add_generation_prompt,
+                                   bool enable_thinking) const {
     std::string out;
-    if (chat_template_ == "chatml") {
-        for (const auto &m : messages) {
-            out += "<|im_start|>" + m.role + "\n" + m.content + "<|im_end|>\n";
+    if (is_chatml()) {
+        for (size_t i = 0; i < messages.size(); i++) {
+            const auto &m = messages[i];
+            if (m.role == "tool") {
+                const bool prev_is_tool = (i > 0 && messages[i - 1].role == "tool");
+                const bool next_is_tool = (i + 1 < messages.size() && messages[i + 1].role == "tool");
+                if (!prev_is_tool) {
+                    out += "<|im_start|>user\n";
+                } else {
+                    out += "\n";
+                }
+                if (m.content.rfind("<tool_response>", 0) == 0) {
+                    out += m.content;
+                } else {
+                    out += "<tool_response>\n" + m.content + "\n</tool_response>";
+                }
+                if (!next_is_tool) {
+                    out += "<|im_end|>\n";
+                }
+            } else if (m.role == "assistant") {
+                out += "<|im_start|>assistant\n" + format_assistant_body(m) + "<|im_end|>\n";
+            } else {
+                out += "<|im_start|>" + m.role + "\n" + m.content + "<|im_end|>\n";
+            }
         }
         if (add_generation_prompt) {
             out += "<|im_start|>assistant\n";
+            if (!enable_thinking) {
+                out += "<think>\n\n</think>\n\n";
+            }
         }
     } else if (chat_template_ == "raw") {
         for (const auto &m : messages) {
-            out += m.content;
+            out += (m.role == "assistant") ? format_assistant_body(m) : m.content;
         }
     } else {
-        /* Exact Llama-3 / BitNet b1.58-2B-4T Instruct template */
+        /* Exact Llama-3 / Llama-3.2 / BitNet b1.58-2B-4T Instruct template */
         out += "<|begin_of_text|>";
         for (const auto &m : messages) {
-            out += "<|start_header_id|>" + m.role + "<|end_header_id|>\n\n" + m.content + "<|eot_id|>";
+            if (m.role == "tool") {
+                out += "<|start_header_id|>ipython<|end_header_id|>\n\n" + m.content + "<|eot_id|>";
+            } else if (m.role == "assistant") {
+                out += "<|start_header_id|>assistant<|end_header_id|>\n\n" + format_assistant_body(m) + "<|eot_id|>";
+            } else {
+                out += "<|start_header_id|>" + m.role + "<|end_header_id|>\n\n" + m.content + "<|eot_id|>";
+            }
         }
         if (add_generation_prompt) {
             out += "<|start_header_id|>assistant<|end_header_id|>\n\n";

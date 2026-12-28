@@ -16,7 +16,8 @@ RUN git init /src \
  && git -C /src remote add origin https://github.com/CyberZenSec/hexrt \
  && git -C /src fetch --depth 1 origin "${COMMIT}" \
  && git -C /src checkout --quiet FETCH_HEAD \
- && ROOT=/src OUT_DIR=/out/skel /src/skel/build_skel.sh \
+ && HEXAGON_TOOLS_ROOT="${HEXAGON_TOOLS_ROOT:-$(find "${HEXAGON_SDK_ROOT}/tools/HEXAGON_Tools" -maxdepth 2 -name Tools -type d | head -1)}" \
+    HEXRT_EXTRA_ARCHS="v79 v81" ROOT=/src OUT_DIR=/out/skel /src/skel/build_skel.sh \
  && test -s /out/skel/libhexrt_llm_skel.so
 
 FROM --platform=linux/arm64 ${BASE} AS fastrpc
@@ -73,7 +74,7 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update \
 COPY --from=fastrpc /out/usr/local/lib/libcdsprpc.so* /out/usr/local/lib/libcdsp_default_listener.so* /usr/local/lib/
 COPY --from=fastrpc /out/usr/share/licenses/fastrpc/ /usr/share/licenses/fastrpc/
 COPY --from=build-host /out/ /
-COPY --from=skel /out/skel/libhexrt_llm_skel.so /usr/local/share/hexrt/libhexrt_llm_skel.so
+COPY --from=skel /out/skel/libhexrt_llm_skel*.so /usr/local/share/hexrt/
 RUN ldconfig \
  && ln -s /vendor/dsp/cdsp /usr/lib/dsp
 

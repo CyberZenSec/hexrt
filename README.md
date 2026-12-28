@@ -8,14 +8,15 @@ Built and hardware-verified on **HP OmniBook 5 Laptop 14-he0xxx** (Qualcomm Snap
 
 ## Highlights & Quickstarts
 
-### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit / Q4_0 Hexagon v73 LLM Runtime (Zero QAIRT)
+### 1. `hex-llm v2` — Bare-Metal 1.58-Bit / 2-Bit / Q4_0 Hexagon (v73/v79/v81) LLM Runtime (Zero QAIRT)
 
-A **158 KB** custom Hexagon v73 C skel (`libhexrt_llm_skel.so`) compiled natively on ARM64 with open-source LLVM 22—no Qualcomm QAIRT/QNN SDK required—running real **Microsoft `BitNet-b1.58-2B-4T`** (`2.4B`, 30 layers, 128K vocab, `814.8 MiB`) and native **block-32 Q4_0 (`W4A8`) GGUF models** such as **`Llama-3.2-1B-Instruct-Q4_0`** (`1.2B`, 16 layers, 128K vocab, `836.5 MiB`) end-to-end on HTP v73:
+A **194 KB** custom Hexagon C skel (`libhexrt_llm_skel.so`, compiled natively with open-source LLVM 22 for Hexagon `v73`, `v79`, and `v81`—no Qualcomm QAIRT/QNN SDK required) running real **1B–4B** models end-to-end on HTP v73 with bare-metal **HMX W8A8 batched prefill**, **4-thread HVX DMA-pipelined decode**, and **INT8 (`Q8_0`) KV cache up to 16K context**:
 
-- **`BitNet-b1.58-2B-4T` (1.58-bit `I2_S` / `TQ2_0`)**: **857.9 tok/s** prefill (`--pp 64`, `74.6 ms`), **668.5 tok/s** (`--pp 256`), **504.4 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles); **57.9–62.4 tok/s** M=1 decode (`16.6 ms/tok` DSP, `51.5 GB/s` BW; **53.6 tok/s** at seq 256–384); **216 ms** warm load
-- **`Llama-3.2-1B-Instruct-Q4_0` (native lossless block-32 Q4_0 `W4A8`)**: **826.1 tok/s** prefill (`--pp 64`, `77.5 ms`), **583.9 tok/s** (`--pp 256`), **412.0 tok/s** (`--pp 512`) via bare-metal Hexagon v73 HMX W8A8 (`M=64` tiles, `0.48 ms/tok` GEMM, zero-shuffle HVX unpack); **67.0 tok/s** M=1 decode (`14.4 ms/tok` DSP, **`60.5 GB/s`** effective DRAM BW; **56.1 tok/s** at seq 256); **274 ms** warm load; 64/64 greedy tokens match HVX bit-for-bit
-- Supports native BitNet `I2_S`/`TQ2_0` safetensors or GGUF, lossless GGUF `Q4_0` packing (`--mode q4_0`, plus vectorized `Q4_1`/`Q5_0`/`Q6_K`/`Q8_0`/`F16`/`BF16`/`F32` dequant), and 2-bit packing for Llama/Qwen2/Qwen3 GGUFs via pure Python + NumPy (`tools/hex-llm-pack.py` & `tools/hex-llm-prepare.py`)
-- Includes a zero-dependency OpenAI HTTP/SSE server (`hex-llm serve`) with `--api-key-file` Bearer auth, multi-turn KV prefix caching (`7.8x` prefill speedup, bit-exact parity), automatic idle CDSP power release (`--idle-power-ms`), `4096` native context, SSE `usage` reporting, fast `SIGTERM` shutdown, and hardened rootless ARM64 containers (`containers/hex-llm/Containerfile`, `194 MB`, and 100%-from-source `omarchy-local-ai/images/hex-llm/Containerfile`)
+- **`BitNet-b1.58-2B-4T` (1.58-bit `I2_S` / `TQ2_0`)**: **857.9 tok/s** `--pp 64` (`74.6 ms`) / **668.5 tok/s** `--pp 256` / **504.4 tok/s** `--pp 512` HMX W8A8 prefill; **57.9–62.4 tok/s** decode; **216 ms** warm load
+- **`Llama-3.2-1B-Instruct-Q4_0` (lossless block-32 Q4_0 `W4A8`)**: **826.1 tok/s** `--pp 64` (`77.5 ms`) / **583.9 tok/s** `--pp 256` / **412.0 tok/s** `--pp 512` HMX W8A8 prefill; **67.0 tok/s** decode (**`60.5 GB/s`** BW); **274 ms** warm load
+- **`Llama-3.2-3B-Instruct-Q4_0` (`--kv-q8`, 16K context)**: **403.5 tok/s** `--pp 64` (`126 ms` TTFT) / **293.5 tok/s** `--pp 512`; **28.3 tok/s** decode (**`62.5 GB/s`** effective DRAM BW); **736 ms** warm load (`3.14 GiB` single CDSP session)
+- **`Qwen3-4B-Q4_0` (`--kv-q8`, 8K context, QK-Norm)**: **329.0 tok/s** `--pp 64` / **289.2 tok/s** `--pp 256` HMX W8A8 (`M=64`); **22.6 tok/s** decode (**`60.0 GB/s`** BW); **715 ms** warm load; `0.27 s` TTFT with `--no-thinking`, verified live OpenAI tool calling (`1.5 s`) + multi-turn KV-cached tool reply (`0.97 s`)
+- Zero-dependency **OpenAI agent HTTP/SSE server** (`hex-llm serve`) with `tools`/`tool_choice`/`tool_calls` (non-streaming + SSE `delta.tool_calls`), `<think>` `reasoning_content` streaming splitter, `--no-thinking` / `enable_thinking: false` (`voice_brains` mode), `--api-key-file` Bearer auth, multi-turn KV prefix caching (`7.8x` speedup), `--kv-q8` INT8 KV cache (`16K` ctx), automatic idle CDSP power release (`--idle-power-ms`), fast `SIGTERM` shutdown, and 100%-from-source multi-arch (`v73`/`v79`/`v81`) ARM64 containers (`omarchy-local-ai/images/hex-llm/Containerfile`)
 
 ```bash
 # 1. Build host tools + bare-metal Hexagon v73 skels

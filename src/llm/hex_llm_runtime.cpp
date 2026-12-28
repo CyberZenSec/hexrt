@@ -1,6 +1,7 @@
 #include "hex_llm_runtime.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <fstream>
 #include <numeric>
 #include <sys/stat.h>
 #include <unordered_map>
@@ -70,6 +72,111 @@ void prepend_search_dir(std::string &path_list, const std::string &dir) {
         pos = sep + 1;
     }
     path_list = dir + ";" + path_list;
+}
+
+std::string trim_copy(const std::string &s) {
+    size_t b = 0;
+    while (b < s.size() && std::isspace(static_cast<unsigned char>(s[b]))) b++;
+    size_t e = s.size();
+    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) e--;
+    return s.substr(b, e - b);
+}
+
+std::string normalize_cdsp_arch(const std::string &raw) {
+    std::string s = trim_copy(raw);
+    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') || (s.front() == '\'' && s.back() == '\''))) {
+        s = trim_copy(s.substr(1, s.size() - 2));
+    }
+    for (char &c : s) c = (char)std::tolower(static_cast<unsigned char>(c));
+    if (s.empty()) return "";
+    if (std::isdigit(static_cast<unsigned char>(s[0]))) s = "v" + s;
+    if (s.size() >= 2 && s[0] == 'v') {
+        bool all_digits = true;
+        for (size_t i = 1; i < s.size(); i++) {
+            if (!std::isdigit(static_cast<unsigned char>(s[i]))) { all_digits = false; break; }
+        }
+        if (all_digits) return s;
+    }
+    return "";
+}
+
+std::string detect_cdsp_arch() {
+    if (const char *env_arch = std::getenv("HEXRT_CDSP_ARCH")) {
+        std::string norm = normalize_cdsp_arch(env_arch);
+        if (!norm.empty()) return norm;
+    }
+
+    std::string dt_model;
+    {
+        std::ifstream mf("/proc/device-tree/model", std::ios::binary);
+        if (mf) {
+            std::getline(mf, dt_model, '\0');
+            dt_model = trim_copy(dt_model);
+        }
+    }
+
+    const std::string conf_dir = "/usr/share/qcom/conf.d";
+    DIR *d = opendir(conf_dir.c_str());
+    if (!d) return "";
+
+    std::vector<std::string> yamls;
+    while (struct dirent *ent = readdir(d)) {
+        std::string name(ent->d_name);
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".yaml") == 0) {
+            yamls.push_back(conf_dir + "/" + name);
+        } else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".yml") == 0) {
+            yamls.push_back(conf_dir + "/" + name);
+        }
+    }
+    closedir(d);
+    std::sort(yamls.begin(), yamls.end());
+
+    std::string first_found;
+    for (const auto &path : yamls) {
+        std::ifstream yf(path);
+        if (!yf) continue;
+        std::string line;
+        bool in_matching_machine = false;
+        while (std::getline(yf, line)) {
+            size_t hash = line.find('#');
+            if (hash != std::string::npos) line.resize(hash);
+            std::string t = trim_copy(line);
+            if (t.empty()) continue;
+
+            if (!dt_model.empty() && t.back() == ':') {
+                std::string key = trim_copy(t.substr(0, t.size() - 1));
+                if (key.size() >= 2 && ((key.front() == '"' && key.back() == '"') ||
+                                        (key.front() == '\'' && key.back() == '\''))) {
+                    key = key.substr(1, key.size() - 2);
+                }
+                if (key != "machines") {
+                    in_matching_machine = (key == dt_model);
+                }
+            }
+
+            const std::string prefix = "CDSP_ARCH:";
+            if (t.compare(0, prefix.size(), prefix) == 0) {
+                std::string arch = normalize_cdsp_arch(t.substr(prefix.size()));
+                if (!arch.empty()) {
+                    if (in_matching_machine) return arch;
+                    if (first_found.empty()) first_found = arch;
+                }
+            }
+        }
+    }
+    return first_found;
+}
+
+bool find_file_in_search_path(const std::string &path_list, const std::string &filename) {
+    size_t pos = 0;
+    while (pos <= path_list.size()) {
+        size_t sep = path_list.find(';', pos);
+        std::string dir = (sep == std::string::npos) ? path_list.substr(pos) : path_list.substr(pos, sep - pos);
+        if (!dir.empty() && file_exists(dir + "/" + filename)) return true;
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    return false;
 }
 
 using Clock = std::chrono::steady_clock;
@@ -169,17 +276,30 @@ void *Runtime::alloc_in_banks(size_t nbytes, hexrt_llm_buf_ref_t &ref_out, size_
     return b.buf.cpu_ptr;
 }
 
-bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, uint32_t n_threads) {
+bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, uint32_t n_threads, bool kv_q8) {
+    LlmRuntimeConfig rt_cfg;
+    rt_cfg.max_seq_override = max_seq_override;
+    rt_cfg.n_threads        = n_threads;
+    rt_cfg.kv_q8            = kv_q8;
+    return load(hllm_path_in, rt_cfg);
+}
+
+bool Runtime::load(const std::string &hllm_path_in, const LlmRuntimeConfig &rt_cfg) {
     unload();
     auto t0 = Clock::now();
 
     const std::string hllm_path = resolve_hllm_path(hllm_path_in);
 
     /* Preserve explicit DSP_LIBRARY_PATH / ADSP_LIBRARY_PATH (e.g. container /vendor/dsp mounts).
-     * Only add local ./build or installed /usr/local/share/hexrt when libhexrt_llm_skel.so is present there. */
+     * Only add local ./build or installed /usr/local/share/hexrt when a hexrt_llm skel is present there. */
     const char *env_dsp  = std::getenv("DSP_LIBRARY_PATH");
     const char *env_adsp = std::getenv("ADSP_LIBRARY_PATH");
     const char *env_skel = std::getenv("HEXRT_SKEL_DIR");
+
+    const std::string cdsp_arch = detect_cdsp_arch();
+    const std::string arch_so   = (!cdsp_arch.empty() && cdsp_arch != "v73")
+                                  ? ("libhexrt_llm_skel_" + cdsp_arch + ".so")
+                                  : std::string();
 
     std::string dsp_path;
     if (env_dsp && env_dsp[0]) {
@@ -189,10 +309,12 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     } else {
         dsp_path = "/usr/lib/dsp/cdsp;/usr/lib/rfsa/adsp";
     }
-    if (file_exists("/usr/local/share/hexrt/libhexrt_llm_skel.so")) {
+    if (file_exists("/usr/local/share/hexrt/libhexrt_llm_skel.so") ||
+        (!arch_so.empty() && file_exists("/usr/local/share/hexrt/" + arch_so))) {
         prepend_search_dir(dsp_path, "/usr/local/share/hexrt");
     }
-    if (file_exists("./build/libhexrt_llm_skel.so")) {
+    if (file_exists("./build/libhexrt_llm_skel.so") ||
+        (!arch_so.empty() && file_exists("./build/" + arch_so))) {
         prepend_search_dir(dsp_path, "./build");
     }
     if (env_skel && env_skel[0]) {
@@ -251,11 +373,28 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
         return false;
     }
 
-    if (hexrt_cdsp_open(&sess_, HEXRT_LLM_SKEL_URI, true) != 0) {
+    std::string skel_uri = HEXRT_LLM_SKEL_URI;
+    bool opened = false;
+    if (!arch_so.empty()) {
+        bool has_arch_so = (env_skel && env_skel[0] && file_exists(std::string(env_skel) + "/" + arch_so)) ||
+                           find_file_in_search_path(dsp_path, arch_so);
+        if (has_arch_so) {
+            std::string arch_uri = "file:///" + arch_so + "?hexrt_llm_skel_handle_invoke&_modver=1.0&_dom=cdsp";
+            if (hexrt_cdsp_open(&sess_, arch_uri.c_str(), true) == 0) {
+                skel_uri = arch_uri;
+                opened = true;
+            } else {
+                std::fprintf(stderr, "[hex-llm] Arch skel %s open failed, falling back to libhexrt_llm_skel.so\n",
+                             arch_so.c_str());
+            }
+        }
+    }
+    if (!opened && hexrt_cdsp_open(&sess_, HEXRT_LLM_SKEL_URI, true) != 0) {
         std::fprintf(stderr, "[hex-llm] hexrt_cdsp_open(%s) failed\n", HEXRT_LLM_SKEL_URI);
         std::fclose(fp);
         return false;
     }
+    (void)skel_uri;
 
     {
         remote_arg pra[1]{};
@@ -269,12 +408,25 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     }
 
     /* 3. Build model cfg & stream all tensors directly into <= 120 MiB DMA-BUF banks */
-    const uint32_t max_seq = (max_seq_override > 0)
-                             ? max_seq_override : std::min<uint32_t>(hdr_.max_seq, 4096u);
-    if (max_seq_override > hdr_.max_seq) {
+    bool use_kv_q8 = rt_cfg.kv_q8;
+    if (const char *env_kvq8 = std::getenv("HEXRT_LLM_KV_Q8")) {
+        if (env_kvq8[0] == '1' || env_kvq8[0] == 't' || env_kvq8[0] == 'T' ||
+            env_kvq8[0] == 'y' || env_kvq8[0] == 'Y') {
+            use_kv_q8 = true;
+        } else if (env_kvq8[0] == '0' || env_kvq8[0] == 'f' || env_kvq8[0] == 'F' ||
+                   env_kvq8[0] == 'n' || env_kvq8[0] == 'N') {
+            use_kv_q8 = false;
+        }
+    }
+
+    const uint32_t default_ctx_clamp = use_kv_q8 ? 16384u : 4096u;
+    const uint32_t max_seq = (rt_cfg.max_seq_override > 0)
+                             ? rt_cfg.max_seq_override
+                             : std::min<uint32_t>(hdr_.max_seq, default_ctx_clamp);
+    if (rt_cfg.max_seq_override > hdr_.max_seq) {
         std::fprintf(stderr,
             "[hex-llm] Warning: requested ctx-size %u exceeds model native max_seq %u (extending RoPE table)\n",
-            max_seq_override, hdr_.max_seq);
+            rt_cfg.max_seq_override, hdr_.max_seq);
     }
 
     std::memset(&cfg_, 0, sizeof(cfg_));
@@ -286,8 +438,8 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     cfg_.head_dim     = hdr_.head_dim;
     cfg_.d_ff         = hdr_.d_ff;
     cfg_.max_seq      = max_seq;
-    cfg_.flags        = hdr_.flags;
-    cfg_.n_threads    = n_threads ? n_threads : 4u;
+    cfg_.flags        = hdr_.flags | (use_kv_q8 ? static_cast<uint32_t>(HEXRT_LLM_FLAG_KV_Q8_0) : 0u);
+    cfg_.n_threads    = rt_cfg.n_threads ? rt_cfg.n_threads : 4u;
     cfg_.rope_theta   = hdr_.rope_theta;
     cfg_.rms_norm_eps = hdr_.rms_norm_eps;
 
@@ -414,8 +566,11 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     }
     std::fclose(fp);
 
-    /* 3c. Allocate FP16 KV Cache + RoPE cos/sin table + logits_out + hidden_out */
-    const size_t kv_bytes = (size_t)max_seq * hdr_.n_kv_heads * hdr_.head_dim * sizeof(uint16_t);
+    /* 3c. Allocate FP16 or Q8_0 KV Cache + RoPE cos/sin table + logits_out + hidden_out */
+    const size_t kv_bytes = use_kv_q8
+        ? (align128((size_t)hdr_.n_kv_heads * max_seq * hdr_.head_dim) +
+           align128((size_t)hdr_.n_kv_heads * max_seq * sizeof(float)))
+        : ((size_t)max_seq * hdr_.n_kv_heads * hdr_.head_dim * sizeof(uint16_t));
     for (uint32_t il = 0; il < hdr_.n_layers; il++) {
         void *kp = alloc_in_banks(kv_bytes, descs[il].k_cache);
         void *vp = alloc_in_banks(kv_bytes, descs[il].v_cache);
@@ -467,11 +622,11 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     power_ctrl_supported_ = true;
     std::fprintf(stderr,
         "[hex-llm] Loaded %s on bare-metal Hexagon v%u (%ux128B HVX, %.1f MiB VTCM, 0 QAIRT)\n"
-        "[hex-llm]   layers=%u d=%u ff=%u heads=%u/%u hd=%u vocab=%u max_seq=%u | "
+        "[hex-llm]   layers=%u d=%u ff=%u heads=%u/%u hd=%u vocab=%u max_seq=%u kv=%s | "
         "weights=%.1f MiB across %zu DMA-BUF banks (%.1f MiB total) in %.0f ms\n",
         hdr_.model_name, hw_.arch_version, hw_.hvx_units_128b, hw_.vtcm_acquired_bytes / (1024.0 * 1024.0),
         hdr_.n_layers, hdr_.d_model, hdr_.d_ff, hdr_.n_heads, hdr_.n_kv_heads, hdr_.head_dim,
-        hdr_.vocab_size, max_seq, total_weight_bytes_ / (1024.0 * 1024.0),
+        hdr_.vocab_size, max_seq, use_kv_q8 ? "Q8_0" : "FP16", total_weight_bytes_ / (1024.0 * 1024.0),
         banks_.size(), total_dmabuf_bytes_ / (1024.0 * 1024.0), ms_since(t0));
     return true;
 }

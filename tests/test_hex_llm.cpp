@@ -281,7 +281,7 @@ int main() {
         remote_arg pra[1]{};
         pra[0].buf = { &hw, sizeof(hw) };
         int rc = h_invoke(h, scalars_make(HEXRT_LLM_METHOD_HWINFO, 0, 1), pra);
-        if (rc != 0 || hw.arch_version != 73) {
+        if (rc != 0 || hw.arch_version < 73) {
             std::fprintf(stderr, "FAIL: HWINFO rc=0x%x arch=%u\n", rc, hw.arch_version);
             return 1;
         }
@@ -511,6 +511,50 @@ int main() {
         std::printf("[7] HVX GQA Attention (20Q/5KV, hd=%u, seq=%u, FP16 KV): max_abs_err=%.2e | cos=%.6f | dsp=%llu us [%s]\n",
                     hd, sl, diff, cos, (unsigned long long)st.dsp_us, (diff < 5e-3f && cos > 0.9999) ? "PASS" : "FAIL");
         if (diff >= 5e-3f || cos <= 0.9999) return 1;
+    }
+
+    /* 7b. HVX GQA Attention Q8_0 KV (20Q/5KV, hd=128, seq=64) */
+    {
+        const uint32_t nh = 20, nkv = 5, hd = 128, sl = 64;
+        std::vector<float> q(nh * hd), kseq(sl * nkv * hd), vseq(sl * nkv * hd), y_dsp(nh * hd), y_cpu(nh * hd);
+        for (auto &v : q)    v = rng.next_f32(-1.0f, 1.0f);
+        for (auto &v : kseq) v = rng.next_f32(-1.0f, 1.0f);
+        for (auto &v : vseq) v = rng.next_f32(-1.0f, 1.0f);
+        cpu_gqa_attn(q.data(), kseq.data(), vseq.data(), y_cpu.data(), nh, nkv, hd, sl);
+
+        hexrt_llm_test_params_t p{ HEXRT_LLM_TEST_GQA_ATTN_Q8, nh, nkv, hd, sl, 4, 0.0f, 0.0f };
+        hexrt_llm_test_stats_t st{};
+        if (run_test_op(p, q.data(), q.size() * 4, kseq.data(), kseq.size() * 4, vseq.data(), vseq.size() * 4,
+                        y_dsp.data(), y_dsp.size() * 4, st) != 0) {
+            std::fprintf(stderr, "FAIL: GQA_ATTN_Q8 (hd=128) invoke\n"); return 1;
+        }
+        float diff = max_abs_diff(y_dsp, y_cpu);
+        double cos = cosine_sim(y_dsp.data(), y_cpu.data(), y_dsp.size());
+        std::printf("[7b] HVX GQA Attention Q8_0 KV (20Q/5KV, hd=%u, seq=%u): max_abs_err=%.2e | cos=%.6f | dsp=%llu us [%s]\n",
+                    hd, sl, diff, cos, (unsigned long long)st.dsp_us, (cos > 0.999) ? "PASS" : "FAIL");
+        if (cos <= 0.999) return 1;
+    }
+
+    /* 7c. HVX GQA Attention Q8_0 KV (32Q/8KV, hd=64, seq=128) */
+    {
+        const uint32_t nh = 32, nkv = 8, hd = 64, sl = 128;
+        std::vector<float> q(nh * hd), kseq(sl * nkv * hd), vseq(sl * nkv * hd), y_dsp(nh * hd), y_cpu(nh * hd);
+        for (auto &v : q)    v = rng.next_f32(-1.0f, 1.0f);
+        for (auto &v : kseq) v = rng.next_f32(-1.0f, 1.0f);
+        for (auto &v : vseq) v = rng.next_f32(-1.0f, 1.0f);
+        cpu_gqa_attn(q.data(), kseq.data(), vseq.data(), y_cpu.data(), nh, nkv, hd, sl);
+
+        hexrt_llm_test_params_t p{ HEXRT_LLM_TEST_GQA_ATTN_Q8, nh, nkv, hd, sl, 4, 0.0f, 0.0f };
+        hexrt_llm_test_stats_t st{};
+        if (run_test_op(p, q.data(), q.size() * 4, kseq.data(), kseq.size() * 4, vseq.data(), vseq.size() * 4,
+                        y_dsp.data(), y_dsp.size() * 4, st) != 0) {
+            std::fprintf(stderr, "FAIL: GQA_ATTN_Q8 (hd=64) invoke\n"); return 1;
+        }
+        float diff = max_abs_diff(y_dsp, y_cpu);
+        double cos = cosine_sim(y_dsp.data(), y_cpu.data(), y_dsp.size());
+        std::printf("[7c] HVX GQA Attention Q8_0 KV (32Q/8KV, hd=%u, seq=%u): max_abs_err=%.2e | cos=%.6f | dsp=%llu us [%s]\n",
+                    hd, sl, diff, cos, (unsigned long long)st.dsp_us, (cos > 0.999) ? "PASS" : "FAIL");
+        if (cos <= 0.999) return 1;
     }
 
     /* 8. Full 2-Layer 1-Kick BitNet Transformer via Persistent Multi-Bank DMA-BUF HAP_mmap */
