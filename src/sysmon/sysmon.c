@@ -264,11 +264,29 @@ static void discover_sysfs(hexrt_sysmon_t *ctx) {
         }
     }
     char soc_id[64] = {0};
+    char chip_id[64] = {0};
+    char machine[64] = {0};
     read_line_trimmed("/sys/devices/soc0/soc_id", soc_id, sizeof(soc_id));
-    if (strstr(dt_compat, "x1p42100") || strstr(dt_compat, "x1e80100") ||
-        strstr(dt_compat, "x1p") || strstr(dt_compat, "hamoa") ||
-        strcmp(soc_id, "603") == 0 || strcmp(soc_id, "647") == 0 ||
-        ctx->nsp_sensor_count >= 4) {
+    read_line_trimmed("/sys/devices/soc0/chip_id", chip_id, sizeof(chip_id));
+    read_line_trimmed("/sys/devices/soc0/machine", machine, sizeof(machine));
+    if (strstr(dt_compat, "qcom,glymur") || strstr(dt_compat, "qcom,x2e") ||
+        strstr(dt_compat, "qcom,x2p") || strcmp(soc_id, "662") == 0 ||
+        strstr(machine, "X2E") || strstr(machine, "X2P") || strstr(machine, "Glymur")) {
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "Hexagon HTP v81 (80 TOPS)");
+    } else if (strstr(dt_compat, "qcom,sm8750") || strcmp(soc_id, "618") == 0 ||
+               strcmp(chip_id, "SM8750") == 0 || strcmp(chip_id, "SM8750P") == 0) {
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "Hexagon HTP v79");
+    } else if (strstr(dt_compat, "qcom,sm8650") || strstr(dt_compat, "qcom,qcs8650") ||
+               strcmp(soc_id, "557") == 0 || strcmp(soc_id, "640") == 0) {
+        snprintf(ctx->device_name, sizeof(ctx->device_name), "Hexagon HTP v75");
+    } else if (strstr(dt_compat, "x1p42100") || strstr(dt_compat, "x1e80100") ||
+               strstr(dt_compat, "x1p") || strstr(dt_compat, "x1e") ||
+               strstr(dt_compat, "hamoa") || strstr(dt_compat, "purwa") ||
+               strcmp(soc_id, "603") == 0 || strcmp(soc_id, "605") == 0 ||
+               strcmp(soc_id, "635") == 0 || strcmp(soc_id, "636") == 0 ||
+               strcmp(soc_id, "643") == 0 || strcmp(soc_id, "647") == 0 ||
+               strstr(machine, "X1E") || strstr(machine, "X1P") ||
+               ctx->nsp_sensor_count >= 4) {
         snprintf(ctx->device_name, sizeof(ctx->device_name), "Hexagon HTP v73 (45 TOPS)");
     } else {
         snprintf(ctx->device_name, sizeof(ctx->device_name), "Qualcomm Hexagon NPU");
