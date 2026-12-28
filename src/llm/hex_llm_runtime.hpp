@@ -66,6 +66,8 @@ public:
     void unload();
 
     bool reset_kv();
+    bool set_power_active(bool active);
+    bool is_power_active() const { return power_active_; }
 
     /* Execute 1..N tokens on bare-metal Hexagon v73 DSP. Returns zero-copy logits pointer if compute_logits_last=true. */
     const float *forward_tokens(const int32_t *tokens, uint32_t n_tokens, uint32_t start_pos,
@@ -116,6 +118,8 @@ private:
     hexrt_llm_hwinfo_t   hw_{};
 
     bool loaded_ = false;
+    bool power_active_ = false;
+    bool power_ctrl_supported_ = true;
     hllm_header_t hdr_{};
     hexrt_llm_model_cfg_t cfg_{};
     Tokenizer tok_;

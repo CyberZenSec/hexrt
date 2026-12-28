@@ -462,6 +462,8 @@ bool Runtime::load(const std::string &hllm_path_in, uint32_t max_seq_override, u
     }
 
     loaded_ = true;
+    power_active_ = true;
+    power_ctrl_supported_ = true;
     std::fprintf(stderr,
         "[hex-llm] Loaded %s on bare-metal Hexagon v%u (%ux128B HVX, %.1f MiB VTCM, 0 QAIRT)\n"
         "[hex-llm]   layers=%u d=%u ff=%u heads=%u/%u hd=%u vocab=%u max_seq=%u | "
@@ -492,6 +494,23 @@ void Runtime::unload() {
     total_weight_bytes_ = 0;
     kv_tokens_.clear();
     loaded_ = false;
+    power_active_ = false;
+}
+
+bool Runtime::set_power_active(bool active) {
+    if (!loaded_ || !power_ctrl_supported_) return false;
+    if (power_active_ == active) return true;
+    hexrt_llm_power_req_t req{ active ? 1u : 0u, 0u };
+    remote_arg pra[1]{};
+    pra[0].buf = { &req, sizeof(req) };
+    int rc = dsp_invoke(HEXRT_LLM_METHOD_SET_POWER, 1, 0, pra);
+    if (rc != 0) {
+        /* Older skels without HEXRT_LLM_METHOD_SET_POWER return AEE_EUNSUPPORTED; degrade cleanly */
+        power_ctrl_supported_ = false;
+        return false;
+    }
+    power_active_ = active;
+    return true;
 }
 
 bool Runtime::reset_kv() {
@@ -535,6 +554,7 @@ const float *Runtime::forward_tokens(const int32_t *tokens, uint32_t n_tokens, u
         kv_tokens_.clear();
         return nullptr;
     }
+    power_active_ = true;
 
     if (stop_after_layer == 0) {
         if (start_pos <= kv_tokens_.size()) {

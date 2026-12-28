@@ -15,6 +15,7 @@ struct ServerConfig {
     std::string   api_key_file;     /* Path to secret key file (--api-key-file) */
     SamplerConfig default_sampler;  /* Server-level defaults (--temp, --top-p, --top-k, ...) */
     bool          prefix_cache = true;
+    int           idle_power_ms = 2000; /* Release CDSP DCVS/sleep_disable after idle ms (0 = off) */
 };
 
 /* Pure helpers (unit-tested in CI without CDSP hardware) */

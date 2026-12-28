@@ -4,9 +4,22 @@ set -euo pipefail
 # Resolve repo root from git (or script location); override with ROOT env var.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ROOT:-$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel 2>/dev/null || dirname "${SCRIPT_DIR}")}"
-LLVM_BIN="${ROOT}/third_party/hexagon-llvm/aarch64-linux-gnu/bin"
-SDK="${ROOT}/third_party/hexagon-sdk/6.7.0.0"
-TOOLS="${SDK}/tools/HEXAGON_Tools/21.0.04/Tools"
+TOOLCHAIN_ROOT="${HEXRT_TOOLCHAIN_ROOT:-${ROOT}/third_party}"
+SDK="${HEXRT_HEXAGON_SDK:-${HEXAGON_SDK_ROOT:-${TOOLCHAIN_ROOT}/hexagon-sdk/6.7.0.0}}"
+TOOLS="${HEXRT_HEXAGON_TOOLS:-${HEXAGON_TOOLS_ROOT:-${SDK}/tools/HEXAGON_Tools/21.0.04/Tools}}"
+if [ -n "${HEXRT_LLVM_BIN:-}" ]; then
+    LLVM_BIN="${HEXRT_LLVM_BIN}"
+elif [ -x "${TOOLCHAIN_ROOT}/hexagon-llvm/aarch64-linux-gnu/bin/hexagon-clang" ]; then
+    LLVM_BIN="${TOOLCHAIN_ROOT}/hexagon-llvm/aarch64-linux-gnu/bin"
+else
+    LLVM_BIN="${TOOLS}/bin"
+fi
+HEX_CC="${LLVM_BIN}/hexagon-clang"
+if [ -x "${LLVM_BIN}/hexagon-ld.lld" ]; then
+    HEX_LD="${LLVM_BIN}/hexagon-ld.lld"
+else
+    HEX_LD="${LLVM_BIN}/hexagon-ld"
+fi
 QURT="${SDK}/rtos/qurt/computev73"
 OUT_DIR="${OUT_DIR:-${ROOT}/build}"
 LLAMA_CPP_DIR="${LLAMA_CPP_DIR:-${ROOT}/../tries/llama.cpp}"
@@ -19,9 +32,9 @@ build_one() {
     local SO="$3"
     local SYM="$4"
 
-    echo "[hexrt-skel] Compiling ${SO} natively on ARM64 via LLVM 22 hexagon-clang (Hexagon v73 + HVX 128B)..."
+    echo "[hexrt-skel] Compiling ${SO} via ${HEX_CC} (Hexagon v73 + HVX 128B)..."
 
-    "${LLVM_BIN}/hexagon-clang" \
+    "${HEX_CC}" \
         --target=hexagon-unknown-none-elf \
         -mv73 -mhvx=v73 -mhvx-length=128B \
         -O3 -fpic -G0 \
@@ -38,7 +51,7 @@ build_one() {
         -c "${SRC}" \
         -o "${OUT_DIR}/${OBJ}"
 
-    "${LLVM_BIN}/hexagon-ld.lld" \
+    "${HEX_LD}" \
         -shared -G0 -Bsymbolic \
         --hash-style=sysv \
         --no-rosegment \

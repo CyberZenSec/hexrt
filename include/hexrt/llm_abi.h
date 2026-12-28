@@ -37,6 +37,7 @@ enum hexrt_llm_method {
     HEXRT_LLM_METHOD_FORWARD_TOKENS = 6, /* 1-kick full-model forward pass for 1..N tokens */
     HEXRT_LLM_METHOD_RESET_KV       = 7, /* Clear/reset KV cache state */
     HEXRT_LLM_METHOD_TEST_OP        = 8, /* Standalone HVX op verification hook */
+    HEXRT_LLM_METHOD_SET_POWER      = 9, /* Toggle active turbo DCVS vs idle sleep-allowed power */
 };
 
 /* Model architectural flags (bitmask) */
@@ -84,6 +85,11 @@ typedef struct hexrt_llm_unmap_bank_req {
     uint32_t bank_id;
     uint32_t reserved;
 } hexrt_llm_unmap_bank_req_t;
+
+typedef struct hexrt_llm_power_req {
+    uint32_t active;   /* 1 = turbo DCVS + HVX/HMX up; 0 = release DCVS/sleep_disable + HVX/HMX down */
+    uint32_t reserved;
+} hexrt_llm_power_req_t;
 
 /*
  * Per-layer tensor descriptors (24 * 8 = 192 bytes, 8-byte aligned).

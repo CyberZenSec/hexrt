@@ -56,6 +56,7 @@ void print_usage() {
         "  --api-key-file <path>    Require Bearer token read from file (recommended for serve)\n"
         "  --api-key <key>          Require literal Bearer token (or HEX_LLM_API_KEY env)\n"
         "  --no-prefix-cache        Disable KV prefix reuse across requests in 'serve'/'chat'\n"
+        "  --idle-power-ms <ms>     Release CDSP turbo/sleep vote after idle ms in 'serve' (default: 2000, 0=off)\n"
         "  --pp <N>                 Prefill tokens for 'bench' (default: 64)\n"
         "  --tg <N>                 Decode tokens for 'bench' (default: 64)\n"
     );
@@ -136,6 +137,7 @@ int main(int argc, char **argv) {
         else if (a == "--api-key-file")                  sc.api_key_file = need(a.c_str());
         else if (a == "--api-key")                       sc.api_key = need(a.c_str());
         else if (a == "--no-prefix-cache")               sc.prefix_cache = false;
+        else if (a == "--idle-power-ms")                 sc.idle_power_ms = std::stoi(need(a.c_str()));
         else if (a == "--pp")                            pp_tokens = std::stoi(need(a.c_str()));
         else if (a == "--tg")                            tg_tokens = std::stoi(need(a.c_str()));
         else {

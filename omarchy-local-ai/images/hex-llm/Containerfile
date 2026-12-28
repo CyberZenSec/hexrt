@@ -1,0 +1,94 @@
+# hex-llm v2 on the Hexagon v73 NPU of Snapdragon X1 laptops (arm64), for omarchy-local-ai.
+# Builds 100% from source (zero prebuilt binary blobs, zero Qualcomm QAIRT/QNN SDK):
+#   - Stage 1 (skel): compiles the 130 KB Hexagon v73 HMX+HVX skel (libhexrt_llm_skel.so)
+#     with the same pinned Snapdragon toolchain image used by images/llamacpp-hexagon.
+#   - Stage 2 (fastrpc): builds Qualcomm FastRPC 1.0.10 from source (pinned SHA-256).
+#   - Stage 3 (host): builds hex-llm + libhexrt_core natively on arm64 and runs CTest unit tests.
+#   - Stage 4 (runtime): minimal Ubuntu 24.04 arm64 image (~194 MB) with Python + NumPy for
+#     networkless /models -> /prepared/model.hllm packing via hex-llm-prepare.
+
+ARG TOOLCHAIN=ghcr.io/snapdragon-toolchain/arm64-linux@sha256:1cd251b4a1b1b62bafd52857b948daf3d41064934adbd01ab9fa6f0760d69456
+ARG BASE=docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+
+FROM --platform=linux/amd64 ${TOOLCHAIN} AS skel
+ARG COMMIT=HEAD
+RUN git init /src \
+ && git -C /src remote add origin https://github.com/CyberZenSec/hexrt \
+ && git -C /src fetch --depth 1 origin "${COMMIT}" \
+ && git -C /src checkout --quiet FETCH_HEAD \
+ && ROOT=/src OUT_DIR=/out/skel /src/skel/build_skel.sh \
+ && test -s /out/skel/libhexrt_llm_skel.so
+
+FROM --platform=linux/arm64 ${BASE} AS fastrpc
+ARG FASTRPC=1.0.10
+ARG FASTRPC_SHA256=57665400288c65ca012c689e7b74e23194919dbd4f703440b493385ad66751fc
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential autoconf automake libtool pkg-config \
+      libyaml-dev libbsd-dev curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /fastrpc.tar.gz "https://github.com/qualcomm/fastrpc/archive/refs/tags/v${FASTRPC}.tar.gz" \
+ && echo "${FASTRPC_SHA256}  /fastrpc.tar.gz" | sha256sum -c - \
+ && tar -xzf /fastrpc.tar.gz -C / \
+ && cd "/fastrpc-${FASTRPC}" \
+ && autoreconf -fi \
+ && ./configure --prefix=/usr/local --with-config-base-dir=/usr/share/qcom \
+ && make -j"$(nproc)" \
+ && make DESTDIR=/out install \
+ && strip --strip-unneeded /out/usr/local/lib/libcdsprpc.so.*.*.* /out/usr/local/lib/libcdsp_default_listener.so.*.*.* \
+ && install -Dm644 LICENSE.txt /out/usr/share/licenses/fastrpc/LICENSE.txt
+
+FROM --platform=linux/arm64 ${BASE} AS build-host
+ARG COMMIT=HEAD
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build pkg-config git ca-certificates \
+      libyaml-dev libbsd-dev python3 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=fastrpc /out/usr/local/ /usr/local/
+RUN ldconfig \
+ && git init /src \
+ && git -C /src remote add origin https://github.com/CyberZenSec/hexrt \
+ && git -C /src fetch --depth 1 origin "${COMMIT}" \
+ && git -C /src checkout --quiet FETCH_HEAD \
+ && cmake -S /src -B /build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=/usr/local \
+ && cmake --build /build -j"$(nproc)" --target hex-llm hexrt_core test_hex_llm_server test_sysmon_cache \
+ && ctest --test-dir /build -L unit --output-on-failure --no-tests=error \
+ && strip --strip-unneeded /build/hex-llm $(find /build -maxdepth 1 -name 'libhexrt_core.so.*' -type f) \
+ && mkdir -p /out/usr/local/bin /out/usr/local/lib /out/usr/share/licenses/hexrt \
+ && cp -a /build/hex-llm /out/usr/local/bin/hex-llm \
+ && cp -a /build/libhexrt_core.so* /out/usr/local/lib/ \
+ && install -Dm755 /src/tools/hex-llm-pack.py /out/usr/local/bin/hex-llm-pack \
+ && install -Dm755 /src/tools/hex-llm-prepare.py /out/usr/local/bin/hex-llm-prepare \
+ && install -Dm644 /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /out/usr/share/licenses/hexrt/
+
+FROM --platform=linux/arm64 ${BASE}
+ARG BUILD=hex-llm-0.3.0
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      libyaml-0-2 libbsd0 curl python3 python3-numpy \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=fastrpc /out/usr/local/lib/libcdsprpc.so* /out/usr/local/lib/libcdsp_default_listener.so* /usr/local/lib/
+COPY --from=fastrpc /out/usr/share/licenses/fastrpc/ /usr/share/licenses/fastrpc/
+COPY --from=build-host /out/ /
+COPY --from=skel /out/skel/libhexrt_llm_skel.so /usr/local/share/hexrt/libhexrt_llm_skel.so
+RUN ldconfig \
+ && ln -s /vendor/dsp/cdsp /usr/lib/dsp
+
+# The host supplies the machine's DSP shell and libraries read-only at /vendor/dsp.
+ENV HEXRT_SKEL_DIR=/usr/local/share/hexrt \
+    DSP_LIBRARY_PATH="/usr/local/share/hexrt;/vendor/dsp/cdsp;/vendor/dsp" \
+    ADSP_LIBRARY_PATH="/usr/local/share/hexrt;/vendor/dsp/cdsp;/vendor/dsp" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp
+
+LABEL org.opencontainers.image.source="https://github.com/omacom/omarchy-local-ai"
+LABEL org.opencontainers.image.version="${BUILD}"
+LABEL org.opencontainers.image.description="hex-llm v2 bare-metal Qualcomm Hexagon HTP v73 LLM runtime (zero QAIRT)"
+LABEL org.opencontainers.image.licenses="Apache-2.0 AND BSD-3-Clause"
+
+EXPOSE 8080
+CMD ["hex-llm", "serve", "--host", "0.0.0.0", "--port", "8080", "--prepared-dir", "/prepared"]

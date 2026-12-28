@@ -588,6 +588,43 @@ static void dsp_power_up(hexrt_llm_ctx_t *ctx) {
     ctx->power_voted = 1;
 }
 
+static void dsp_power_down(hexrt_llm_ctx_t *ctx) {
+    if (!ctx->power_voted) return;
+
+    HAP_power_request_t req;
+    if (ctx->hmx_powered) {
+        memset(&req, 0, sizeof(req));
+        req.type = HAP_power_set_HMX;
+        req.hmx.power_up = FALSE;
+        HAP_power_set((void *)ctx, &req);
+        ctx->hmx_powered = 0;
+    }
+    memset(&req, 0, sizeof(req));
+    req.type = HAP_power_set_HVX;
+    req.hvx.power_up = FALSE;
+    HAP_power_set((void *)ctx, &req);
+
+    memset(&req, 0, sizeof(req));
+    req.type = HAP_power_set_DCVS_v3;
+    req.dcvs_v3.set_dcvs_enable           = TRUE;
+    req.dcvs_v3.dcvs_enable               = TRUE;
+    req.dcvs_v3.set_bus_params            = TRUE;
+    req.dcvs_v3.bus_params.min_corner     = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.bus_params.max_corner     = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.bus_params.target_corner  = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.set_core_params           = TRUE;
+    req.dcvs_v3.core_params.min_corner    = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.core_params.max_corner    = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.core_params.target_corner = HAP_DCVS_VCORNER_DISABLE;
+    req.dcvs_v3.set_sleep_disable         = TRUE;
+    req.dcvs_v3.sleep_disable             = FALSE;
+    req.dcvs_v3.set_latency               = TRUE;
+    req.dcvs_v3.latency                   = 0;
+    HAP_power_set((void *)ctx, &req);
+
+    ctx->power_voted = 0;
+}
+
 static void dsp_acquire_vtcm(hexrt_llm_ctx_t *ctx) {
     if (ctx->vtcm_ptr) return;
 
@@ -4145,40 +4182,21 @@ static int handle_close(remote_handle64 h) {
         HAP_compute_res_release(ctx->vtcm_rctx);
         ctx->vtcm_rctx = 0;
     }
-    if (ctx->power_voted) {
-        HAP_power_request_t req;
-        if (ctx->hmx_powered) {
-            memset(&req, 0, sizeof(req));
-            req.type = HAP_power_set_HMX;
-            req.hmx.power_up = FALSE;
-            HAP_power_set((void *)ctx, &req);
-            ctx->hmx_powered = 0;
-        }
-        memset(&req, 0, sizeof(req));
-        req.type = HAP_power_set_HVX;
-        req.hvx.power_up = FALSE;
-        HAP_power_set((void *)ctx, &req);
-
-        memset(&req, 0, sizeof(req));
-        req.type = HAP_power_set_DCVS_v3;
-        req.dcvs_v3.set_dcvs_enable           = TRUE;
-        req.dcvs_v3.dcvs_enable               = TRUE;
-        req.dcvs_v3.set_bus_params            = TRUE;
-        req.dcvs_v3.bus_params.min_corner     = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.bus_params.max_corner     = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.bus_params.target_corner  = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.set_core_params           = TRUE;
-        req.dcvs_v3.core_params.min_corner    = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.core_params.max_corner    = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.core_params.target_corner = HAP_DCVS_VCORNER_DISABLE;
-        req.dcvs_v3.set_sleep_disable         = TRUE;
-        req.dcvs_v3.sleep_disable             = FALSE;
-        HAP_power_set((void *)ctx, &req);
-
-        ctx->power_voted = 0;
-    }
+    dsp_power_down(ctx);
 
     free(ctx);
+    return AEE_SUCCESS;
+}
+
+static int handle_set_power(hexrt_llm_ctx_t *ctx, remote_arg *pra) {
+    if (!ctx) return AEE_EBADSTATE;
+    if (pra[0].buf.nLen < (int)sizeof(hexrt_llm_power_req_t)) return AEE_EBADPARM;
+    const hexrt_llm_power_req_t *req = (const hexrt_llm_power_req_t *)pra[0].buf.pv;
+    if (req->active) {
+        dsp_power_up(ctx);
+    } else {
+        dsp_power_down(ctx);
+    }
     return AEE_SUCCESS;
 }
 
@@ -4522,6 +4540,10 @@ static int handle_forward_tokens(hexrt_llm_ctx_t *ctx, remote_arg *pra) {
     memset(st, 0, sizeof(*st));
     st->argmax_token = -1;
 
+    if (!ctx->power_voted) {
+        dsp_power_up(ctx);
+    }
+
     uint64_t t_all0 = qtimer_us();
     llm_pool_begin(&ctx->pool);
 
@@ -4585,6 +4607,10 @@ static int handle_test_op(hexrt_llm_ctx_t *ctx, remote_arg *pra) {
     memset(st, 0, sizeof(*st));
 
     uint32_t nt = (p->n_threads >= 1 && p->n_threads <= ctx->pool.n_threads) ? p->n_threads : ctx->pool.n_threads;
+
+    if (!ctx->power_voted) {
+        dsp_power_up(ctx);
+    }
 
     llm_pool_begin(&ctx->pool);
     uint64_t t0 = qtimer_us();
@@ -4761,6 +4787,7 @@ int hexrt_llm_skel_handle_invoke(remote_handle64 _h, uint32_t _sc, remote_arg *_
     case HEXRT_LLM_METHOD_FORWARD_TOKENS: return handle_forward_tokens(ctx, _pra);
     case HEXRT_LLM_METHOD_RESET_KV:       return handle_reset_kv(ctx);
     case HEXRT_LLM_METHOD_TEST_OP:        return handle_test_op(ctx, _pra);
+    case HEXRT_LLM_METHOD_SET_POWER:      return handle_set_power(ctx, _pra);
     default:                              return AEE_EUNSUPPORTED;
     }
 }

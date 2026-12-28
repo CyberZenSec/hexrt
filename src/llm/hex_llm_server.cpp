@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -468,16 +469,28 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
     const std::string model_id = cfg.model_alias.empty() ? std::string(rt.header().model_name) : cfg.model_alias;
     std::fprintf(stderr,
         "[hex-llm] OpenAI-compatible server listening on http://%s:%d\n"
-        "[hex-llm]   model=%s | backend=bare-metal-hexagon-v73-hvx (zero QAIRT) | auth=%s | prefix_cache=%s\n"
+        "[hex-llm]   model=%s | backend=bare-metal-hexagon-v73-hvx (zero QAIRT) | auth=%s | prefix_cache=%s | idle_power=%dms\n"
         "[hex-llm]   endpoints: GET /health, GET /v1/models, POST /v1/completions, POST /v1/chat/completions\n",
         cfg.host.c_str(), cfg.port, model_id.c_str(),
         active_key.empty() ? "disabled" : "bearer",
-        cfg.prefix_cache ? "on" : "off");
+        cfg.prefix_cache ? "on" : "off",
+        cfg.idle_power_ms);
 
     std::mutex rt_mtx;
     uint64_t req_seq = 0;
+    auto last_infer = std::chrono::steady_clock::now();
 
     while (!g_stop_server.load(std::memory_order_relaxed)) {
+        if (cfg.idle_power_ms > 0 && rt.is_power_active()) {
+            auto idle_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - last_infer)
+                               .count();
+            if (idle_ms >= cfg.idle_power_ms) {
+                std::lock_guard<std::mutex> lk(rt_mtx);
+                rt.set_power_active(false);
+            }
+        }
+
         int cfd = accept(srv, nullptr, nullptr);
         if (cfd < 0) {
             if (errno == EINTR && g_stop_server.load(std::memory_order_relaxed)) break;
@@ -510,7 +523,8 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                 << "\"model\":\"" << json_escape(model_id) << "\","
                 << "\"hvx_units\":" << rt.hwinfo().hvx_units_128b << ","
                 << "\"vtcm_mib\":" << (rt.hwinfo().vtcm_acquired_bytes / (1024.0 * 1024.0)) << ","
-                << "\"max_seq\":" << rt.max_seq() << "}";
+                << "\"max_seq\":" << rt.max_seq() << ","
+                << "\"power_state\":\"" << (rt.is_power_active() ? "active" : "idle") << "\"}";
             send_http_json(cfd, 200, "OK", oss.str());
             close(cfd);
             continue;
@@ -632,12 +646,14 @@ int run_openai_server(Runtime &rt, const ServerConfig &cfg) {
                 }
                 std::string fs = fin.str();
                 send_all(cfd, fs.data(), fs.size());
+                last_infer = std::chrono::steady_clock::now();
                 close(cfd);
                 continue;
             }
 
             GenerateStats gs{};
             std::string text = rt.generate(ptoks, gc, nullptr, &gs, 0, cfg.prefix_cache);
+            last_infer = std::chrono::steady_clock::now();
 
             std::ostringstream resp;
             if (is_chat) {

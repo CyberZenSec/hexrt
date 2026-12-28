@@ -295,6 +295,7 @@ def test_real_bitnet_openai_server():
                     "--ctx-size", "4096",
                     "--alias", alias,
                     "--api-key-file", str(key_file),
+                    "--idle-power-ms", "800",
                 ],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
@@ -428,6 +429,21 @@ def test_real_bitnet_openai_server():
             print(f"    POST /v1/chat/completions (SSE stream, {len(chunks)} chunks, usage={sse_usage}) -> {streamed!r} [PASS]")
             assert saw_done and len(chunks) >= 3 and "1" in streamed and "5" in streamed
             assert sse_usage is not None and sse_usage["prompt_tokens"] > 0 and sse_usage["completion_tokens"] >= 3
+
+            # Idle CDSP power release + transparent auto-wake verification
+            time.sleep(1.2)
+            h_idle = _http_json(f"{base}/health", timeout=2.0)
+            if h_idle.get("power_state") == "idle":
+                wake_chat = _http_json(f"{base}/v1/chat/completions", {
+                    "model": alias,
+                    "messages": [{"role": "user", "content": "Say ok."}],
+                    "max_tokens": 8,
+                    "temperature": 0.0,
+                }, api_key=api_key)
+                h_wake = _http_json(f"{base}/health", timeout=2.0)
+                assert h_wake.get("power_state") == "active"
+                assert len(wake_chat["choices"][0]["message"]["content"]) > 0
+                print(f"    Idle power release -> auto-wake verified ({wake_chat['timings']['decode_tps']:.1f} tok/s) [PASS]")
 
         finally:
             t_sig = time.monotonic()
